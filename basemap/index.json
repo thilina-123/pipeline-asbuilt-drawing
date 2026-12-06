@@ -11,5 +11,18 @@
   "file": "basemap/siyambalanduwa.json",
   "features": 1338,
   "generated": "2026-12-06"
+ },
+ {
+  "name": "reduce225_160",
+  "title": "Reduce 225 to 160 (Siyambalanduwa Rd west)",
+  "bbox": [
+   6.89,
+   81.425,
+   6.915,
+   81.472
+  ],
+  "file": "basemap/reduce225_160.json",
+  "features": 1967,
+  "generated": "2026-12-06"
  }
 ]
