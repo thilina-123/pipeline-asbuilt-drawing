@@ -1,3 +1,22 @@
 [
-  { "name": "siyambalanduwa", "title": "Siyambalanduwa Main Rd", "bbox": [6.889, 81.503, 6.921, 81.553] }
+ {
+  "name": "siyambalanduwa",
+  "title": "Siyambalanduwa Main Rd",
+  "bbox": [
+   6.889,
+   81.503,
+   6.921,
+   81.553
+  ]
+ },
+ {
+  "name": "reduce225_160",
+  "title": "Reduce 225 to 160 (Siyambalanduwa Rd west)",
+  "bbox": [
+   6.89,
+   81.425,
+   6.915,
+   81.472
+  ]
+ }
 ]
