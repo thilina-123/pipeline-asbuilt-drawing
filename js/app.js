@@ -45,7 +45,7 @@
       S.proj = PD.setupProjection(layers);
       S.layers = layers.map(l => ({ ...l, line: new PD.Line(l.joined) }));
       S.start = null; gStart.clearLayers(); gPipe.clearLayers();
-      drawRoads();
+      S._fitted = false; drawRoads(); zoomToRoads();
       $("layerInfo").innerHTML = S.layers.map((l, i) => `<div>● <b>${esc(l.name)}</b> – ${l.line.L.toFixed(1)} m, ${l.parts.length} part(s)${l.noCRS ? " <span class='warn'>no .prj – assumed WGS84</span>" : ""}</div>`).join("") +
         `<div class="muted small">UTM zone ${S.proj.zone}. ${S.layers.length >= 2 ? "Two or more lines → treated as road edges." : "One line → treat as centre line (tick in step 2)."}</div>`;
       if (S.layers.length === 1) $("refCentre").checked = true;
@@ -55,6 +55,13 @@
       else if (S.data.alignment && S.data.alignment.start_point) restoreStart(S.data.alignment.start_point);
       update();
     } catch (err) { console.error(err); $("layerInfo").textContent = "Could not read the shapefile: " + err.message; }
+  }
+  function zoomToRoads() {
+    const all = S.layers.flatMap(l => l.joined.map(S.proj.toLL));
+    if (!all.length) return;
+    map.invalidateSize();
+    map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 18 }); S._fitted = true;
+    setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(all), { padding: [40, 40], maxZoom: 18 }); }, 300);
   }
   function drawRoads() {
     gRoad.clearLayers();
@@ -748,7 +755,13 @@
       const near = S.layers.length ? S.proj.toLL(S.layers[0].line.at(S.layers[0].line.L / 2).p) : null;
       const rec = await PD.loadBaseMap(files, { crs: $("bmCrs").value, utm: S.proj ? S.proj.utm : "+proj=utm +zone=44 +datum=WGS84 +units=m +no_defs", near });
       S.baseFiles = files; showBaseMap(rec); PD.saveBaseMap(rec);
-    } catch (err) { console.error(err); $("bmInfo").innerHTML = `<div class="warn">Could not use this base map: ${esc(err.message || String(err))}</div>`; }
+    } catch (err) {
+      console.error(err);
+      if (files.some(f => /\.km[lz]$/i.test(f.name))) {
+        try { const ls = await PD.loadShapefiles(files); if (ls.length) { $("bmInfo").innerHTML = `<div class="ok">This KML has road lines, not a map image – loaded it as the road (Step 1).</div>`; loadShp(files); return; } } catch (e) { /* fall through */ }
+      }
+      $("bmInfo").innerHTML = `<div class="warn">Could not use this base map: ${esc(err.message || String(err))}</div>`;
+    }
   }
   $("bmFiles").addEventListener("change", e => { loadBase([...e.target.files]); e.target.value = ""; });
   const bmDrop = $("bmDrop");
