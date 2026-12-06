@@ -1,0 +1,15 @@
+[
+ {
+  "name": "siyambalanduwa",
+  "title": "Siyambalanduwa Main Rd",
+  "bbox": [
+   6.889,
+   81.503,
+   6.921,
+   81.553
+  ],
+  "file": "basemap/siyambalanduwa.json",
+  "features": 1338,
+  "generated": "2026-12-06"
+ }
+]
