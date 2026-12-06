@@ -37,8 +37,16 @@ PD.loadShapefiles = async function (files) {
     if (low.endsWith(".shp")) shp[base] = await getBuf();
     else if (low.endsWith(".prj")) prj[base] = await getText();
   }
+  const kmlLayers = [];
   for (const f of files) {
-    if (f.name.toLowerCase().endsWith(".zip")) {
+    const low = f.name.toLowerCase();
+    if (low.endsWith(".kml")) { kmlLayers.push(...PD.readKml(await f.text(), f.name)); continue; }
+    if (low.endsWith(".kmz")) {
+      const z = await JSZip.loadAsync(f);
+      for (const n of Object.keys(z.files)) if (n.toLowerCase().endsWith(".kml")) kmlLayers.push(...PD.readKml(await z.files[n].async("string"), f.name));
+      continue;
+    }
+    if (low.endsWith(".zip")) {
       const z = await JSZip.loadAsync(f);
       for (const n of Object.keys(z.files)) {
         if (z.files[n].dir || n.startsWith("__MACOSX")) continue;
@@ -46,11 +54,32 @@ PD.loadShapefiles = async function (files) {
       }
     } else await addEntry(f.name, () => f.arrayBuffer(), () => f.text());
   }
-  const out = [];
+  const out = kmlLayers.slice();
   for (const base of Object.keys(shp)) {
     const parts = PD.readShp(shp[base]);
     if (parts.length) out.push({ name: base, parts, prj: prj[base] || "" });
   }
+  return out;
+};
+
+/* KML / KMZ (Google Earth): every Placemark with a LineString, polygon ring or gx:Track becomes one line layer (WGS84) */
+PD.readKml = function (txt, fileName = "kml") {
+  const doc = new DOMParser().parseFromString(txt, "text/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error(fileName + " is not a valid KML file");
+  const coords = el => el.textContent.trim().split(/\s+/).map(t => t.split(",").map(Number)).filter(c => c.length >= 2 && isFinite(c[0]) && isFinite(c[1])).map(c => [c[0], c[1]]);
+  const tag = (el, n) => [...el.getElementsByTagName(n), ...el.getElementsByTagNameNS("*", n)].filter((v, i, a) => a.indexOf(v) === i);
+  const out = [], used = {};
+  tag(doc, "Placemark").forEach((pm, i) => {
+    const parts = [];
+    tag(pm, "LineString").forEach(ls => tag(ls, "coordinates").forEach(c => { const p = coords(c); if (p.length > 1) parts.push(p); }));
+    tag(pm, "LinearRing").forEach(lr => tag(lr, "coordinates").forEach(c => { const p = coords(c); if (p.length > 1) parts.push(p); }));
+    tag(pm, "Track").forEach(tr => { const p = tag(tr, "coord").map(c => c.textContent.trim().split(/\s+/).map(Number)).filter(c => c.length >= 2 && isFinite(c[0])).map(c => [c[0], c[1]]); if (p.length > 1) parts.push(p); });
+    if (!parts.length) return;
+    const nmEl = [...pm.children].find(c => c.localName === "name");
+    let name = (nmEl && nmEl.textContent.trim()) || fileName.replace(/\.[^.]+$/, "") + "_" + (i + 1);
+    name = name.replace(/[^\w\- .]/g, "_").slice(0, 40); if (used[name]) name += "_" + (++used[name]); else used[name] = 1;
+    out.push({ name, parts, prj: 'GEOGCS["WGS84"]', kml: true });
+  });
   return out;
 };
 

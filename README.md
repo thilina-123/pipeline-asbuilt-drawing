@@ -126,3 +126,6 @@ To add a new area, add its bbox `[south, west, north, east]` to `basemap/request
   - go to a chainage;
   - status bar with coordinates, chainage and offsets.
 - **PDF preview** is drawn inside the page (pdf.js), so it works in any browser and inside Claude. It also has *Download PDF* and *Open in new tab*.
+
+### KML / KMZ road lines
+Step 1 also accepts Google Earth **KML / KMZ** files. Every Placemark with a path (LineString, MultiGeometry, polygon ring or gx:Track) becomes one road line, named after the Placemark. Draw the two road edges as two paths (for example LEFT / RITE), or one centre-line path. Points and pins are ignored.

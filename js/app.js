@@ -41,7 +41,7 @@
     try {
       $("layerInfo").textContent = "Reading…";
       const layers = await PD.loadShapefiles(files);
-      if (!layers.length) { $("layerInfo").textContent = "No line shapefile found."; return; }
+      if (!layers.length) { $("layerInfo").textContent = "No road line found. Use a line shapefile, or a KML/KMZ with a path (line) – points and pins are not road lines."; return; }
       S.proj = PD.setupProjection(layers);
       S.layers = layers.map(l => ({ ...l, line: new PD.Line(l.joined) }));
       S.start = null; gStart.clearLayers(); gPipe.clearLayers();
