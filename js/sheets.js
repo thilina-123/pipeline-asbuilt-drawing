@@ -261,6 +261,10 @@
       MODEL.push(E.line("TEXT-CHAINAGE", r.p, [r.p[0] + n[0] * 14, r.p[1] + n[1] * 14]), E.text("TEXT-CHAINAGE", [r.p[0] + n[0] * 15, r.p[1] + n[1] * 15], 1.5, chs(c), Math.atan2(n[1], n[0]) * 180 / Math.PI));
     }
 
+    const arrowTo = (tip, from, lay = "LEADER") => {
+      const dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, L = 1.8, Wd = .45, b = [tip[0] - ux * L, tip[1] - uy * L];
+      return E.solid(lay, [tip, [b[0] - uy * Wd, b[1] + ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd]]);
+    };
     /* key plan */
     (function () {
       const [ox, oy] = origin(); const out = frame(ox, oy, PRJ.keyplan_title || "KEY PLAN", PFX + "-KP01", 1);
@@ -274,10 +278,6 @@
         const r = R.at(PL.chD(c)), n = NRM(r.u), q = T(r.p);
         out.push(E.line("TEXT-CHAINAGE", q, [q[0] + n[0] * 4, q[1] + n[1] * 4]), E.text("TEXT-CHAINAGE", [q[0] + n[0] * 5, q[1] + n[1] * 5], 2.0, chs(c), Math.atan2(n[1], n[0]) * 180 / Math.PI));
       }
-      PL.fits.forEach(f => {
-        if (f.sym === "JOINT_TICK") return;
-        const r = PL.pipePt(f.ch); out.push(E.ins("FITTINGS", f.sym, T(r.p), .7, f.rot ? Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI : 0));
-      });
       PL.fits.filter(f => f.jd).forEach(f => { const q = T(PL.pipePt(f.ch).p); out.push(E.ins("JUNCTION-TAG", "JD_TAG", [q[0] + 2, q[1] - 12], .7, 0, { JD: f.jd }), E.line("LEADER", q, [q[0] + 2, q[1] - 8])); });
       const placed = [];
       for (let c = Math.ceil((PL.first + 1) / step) * step; c <= PL.end; c += step) { // chainage texts as obstacles
@@ -286,6 +286,25 @@
       }
       PL.fits.filter(f => f.jd).forEach(f => { const q = T(PL.pipePt(f.ch).p); placed.push([q[0] + .5, q[1] - 13.5, 9, 5]); });
       const freeY = (x, y0, w, h, dir) => { let y = y0; for (let k = 0; k < 12; k++) { if (!placed.some(b => x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1])) break; y += dir * 6; } placed.push([x, y, w, h]); return y; };
+      /* fittings (Athimale key plan): symbol on the pipe, washout branch, label with the chainage and a leader */
+      const KEYS = new Set(["WASHOUT_VALVE", "AIR_VALVE", "SECTION_VALVE", "REDUCER", "FLOW_METER", "PE_FLANGE_ADAPTOR", "END_CAP", "TEE", "WASHOUT_FILL_CHAMBER", "AIR_VALVE_TEE", "WASHOUT_TEE"]);
+      const kf = PL.fits.filter(f => f.sym !== "JOINT_TICK").map(f => { const r = PL.pipePt(f.ch); return { f, r, q: T(r.p), key: KEYS.has(f.sym) || (PD.FITTING_TYPES[f.type] || {}).custom }; });
+      kf.forEach(({ f, r, q, key }) => {
+        const ang = f.rot ? Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI : 0;
+        if (f.branch) { const n = NRM(r.u), e = T([r.p[0] + n[0] * Math.max(f.branch, 2 / fb.s), r.p[1] + n[1] * Math.max(f.branch, 2 / fb.s)]); out.push(E.line("PIPE-BRANCH", q, e)); }
+        out.push(E.ins("FITTINGS", f.sym, q, key ? 1.0 : .7, ang));
+        placed.push([q[0] - 2, q[1] - 1, 4, f.sym === "WASHOUT_VALVE" || f.sym === "AIR_VALVE" ? 7.5 : 3]);
+      });
+      const groups = [];
+      kf.filter(k => k.key).forEach(k => { const g = groups[groups.length - 1]; if (g && Math.hypot(k.q[0] - g[g.length - 1].q[0], k.q[1] - g[g.length - 1].q[1]) < 5 && g.length < 3) g.push(k); else groups.push([k]); });
+      groups.forEach((g, gi) => {
+        const lines = []; g.forEach(({ f }) => { lines.push(String(f.strip || f.label).split("\\P")[0].toUpperCase().replace(/%%C/g, "%%c").replace(/%%D/g, "%%d")); lines.push(chs(f.ch)); });
+        const h = lines.length * 2.5, w = Math.max(...lines.map(l => l.replace(/%%[cd]/g, "X").length)) * 1.6 * .72, q = g[0].q;
+        const dir = gi % 2 ? -1 : 1, x = q[0] + 5 + w > ox + X1 - 3 ? q[0] - 5 - w : q[0] + 5, y = freeY(x, dir > 0 ? q[1] + 10 : q[1] - 9 - h, w, h, dir);
+        out.push(...E.mtext("TEXT-LABEL", [x, y + h - 1.6], 1.6, lines.join("\\P"), 0, 1.35));
+        const tip = [q[0] + .4, q[1] + (dir > 0 ? (g[0].f.sym === "WASHOUT_VALVE" || g[0].f.sym === "AIR_VALVE" ? 6.3 : 1.5) : -1.2)], from = [x > q[0] ? x - .6 : x + w + .6, dir > 0 ? y + .8 : y + h - 1];
+        out.push(E.line("LEADER", from, tip), arrowTo(tip, from));
+      });
       PL.culv.forEach((cv, i) => {
         const r = PL.pipePt((cv.a + cv.b) / 2), q = T(r.p), ang = Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI, lines = String(cv.label).split("\\P");
         const w = Math.max(...lines.map(l => l.length)) * 1.7 * .7, h = lines.length * 2.6, dir = i % 2 ? -1 : 1, y = freeY(q[0] + 4, dir > 0 ? q[1] + 9 : q[1] - 12 - h, w, h, dir);
@@ -501,10 +520,6 @@
     });
 
     /* ---------------- junction detail sheets (JD, not to scale) – Athimale "ROAD JUNCTION DETAIL" style */
-    const arrowTo = (tip, from, lay = "LEADER") => {
-      const dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, L = 1.8, Wd = .45, b = [tip[0] - ux * L, tip[1] - uy * L];
-      return E.solid(lay, [tip, [b[0] - uy * Wd, b[1] + ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd]]);
-    };
     /* label text at `at` (left / right aligned), leader + arrow to `tip` */
     function callout(out, lay, text, at, tip, h = 2.1, right = false) {
       const lines = String(text).split("\\P"), w = Math.max(...lines.map(l => l.replace(/%%[cd]/g, "X").length)) * h * .74;
