@@ -24,7 +24,7 @@
   const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([7.5, 80.7], 8);
   const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
   const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, maxNativeZoom: 19, attribution: "Esri World Imagery" });
-  L.control.layers({ "Street map": osm, "Satellite": sat }).addTo(map);
+  const layerCtl = L.control.layers({ "Street map": osm, "Satellite": sat }).addTo(map);
   let tileErr = 0;
   [osm, sat].forEach(t => t.on && t.on("tileerror", () => { if (++tileErr > 3) $("nobase").hidden = false; }));
   L.control.scale({ imperial: false }).addTo(map);
@@ -50,6 +50,7 @@
         `<div class="muted small">UTM zone ${S.proj.zone}. ${S.layers.length >= 2 ? "Two or more lines → treated as road edges." : "One line → treat as centre line (tick in step 2)."}</div>`;
       if (S.layers.length === 1) $("refCentre").checked = true;
       $("pickStart").disabled = false;
+      PD.loadBuiltInBase && PD.loadBuiltInBase();
       if (S.data.alignment && S.data.alignment.start && !S.data.alignment.start_point) autoStartFromEnd(S.data.alignment.start);
       else if (S.data.alignment && S.data.alignment.start_point) restoreStart(S.data.alignment.start_point);
       update();
@@ -710,6 +711,47 @@
   $("tsOn").addEventListener("click", () => connectTiles($("tsUrl").value || $("tsUrl").placeholder));
   $("tsOff").addEventListener("click", () => { if (tsLayer) map.removeLayer(tsLayer); tsLayer = null; $("tsOff").hidden = true; $("tsInfo").textContent = ""; try { localStorage.removeItem("pipeline-tile-url"); } catch (e) { /* */ } });
   try { const u = localStorage.getItem("pipeline-tile-url"); if (u) { $("tsUrl").value = u; connectTiles(u); } } catch (e) { /* */ }
+  /* built-in OpenStreetMap base map: data files published with the app (basemap/*.json), drawn as vectors */
+  const OSM_FILL = { farmland: "#eef0d5", paddy: "#e3ecc4", meadow: "#cdebb0", grass: "#cdebb0", forest: "#add19e", wood: "#add19e", scrub: "#c8d7ab", orchard: "#aedfa3",
+    residential: "#e0dfdf", commercial: "#f2dad9", retail: "#ffd6d1", industrial: "#ebdbe8", cemetery: "#aacbaf", wetland: "#d6ead1", grassland: "#cdebb0",
+    park: "#c8facc", pitch: "#aae0cb", playground: "#c8facc", school: "#ffffe5", place_of_worship: "#e6dfd5", hospital: "#ffffe5", marketplace: "#f2dad9" };
+  const ROAD = { motorway: [9, "#e892a2"], trunk: [9, "#f9b29c"], primary: [8, "#fcd6a4"], secondary: [7, "#f7fabf"], tertiary: [6, "#ffffff"], unclassified: [5, "#ffffff"],
+    residential: [5, "#ffffff"], service: [3, "#ffffff"], living_street: [4, "#ededed"], track: [2, "#ac8327"], path: [1.5, "#fa8072"], footway: [1.5, "#fa8072"] };
+  let osmLayer = null;
+  async function loadBuiltInBase() {
+    if (osmLayer) return;
+    try {
+      const idx = await (await fetch("basemap/index.json", { cache: "no-cache" })).json();
+      const bb = S.layers.length ? (() => { let s = 90, w = 180, n = -90, e = -180; S.layers.forEach(l => l.lonlat.forEach(p => p.forEach(([x, y]) => { s = Math.min(s, y); n = Math.max(n, y); w = Math.min(w, x); e = Math.max(e, x); }))); return [s, w, n, e]; })() : null;
+      const hit = idx.filter(a => !bb || !(a.bbox[0] > bb[2] || a.bbox[2] < bb[0] || a.bbox[1] > bb[3] || a.bbox[3] < bb[1]));
+      if (!hit.length) { $("osmInfo").innerHTML = `<div class="muted">No built-in base map for this area yet. Ask Claude to add this road's area. Areas so far: ${idx.map(a => esc(a.title)).join(", ")}.</div>`; return; }
+      if (!map.getPane("osm")) { const p = map.createPane("osm"); p.style.zIndex = 250; }
+      const R = L.canvas({ pane: "osm", padding: .3 }), grp = L.layerGroup();
+      for (const a of hit) {
+        const d = await (await fetch(a.file, { cache: "no-cache" })).json();
+        const F = d.features, order = f => f.a ? (f.k === "building" ? 3 : f.k === "water" ? 2 : 1) : (f.k === "waterway" ? 4 : f.k === "road" ? 5 : 6);
+        F.sort((x, y) => order(x) - order(y) || (ROAD[x.v] ? ROAD[x.v][0] : 0) - (ROAD[y.v] ? ROAD[y.v][0] : 0));
+        F.forEach(f => {
+          if (f.a) {
+            const fill = f.k === "building" ? "#d9d0c9" : f.k === "water" ? "#aad3df" : OSM_FILL[f.v] || "#eceae4";
+            L.polygon(f.g, { renderer: R, pane: "osm", stroke: f.k === "building", color: "#c4b6ab", weight: .6, fillColor: fill, fillOpacity: 1, interactive: false }).addTo(grp);
+          } else if (f.k === "waterway") {
+            L.polyline(f.g, { renderer: R, pane: "osm", color: "#aad3df", weight: f.v === "river" ? 5 : 2, interactive: false }).addTo(grp);
+          } else if (f.k === "road") {
+            const [w, c] = ROAD[f.v] || [3, "#ffffff"];
+            if (w >= 3) L.polyline(f.g, { renderer: R, pane: "osm", color: "#a89f94", weight: w + 2, interactive: false, lineCap: "round" }).addTo(grp);
+            L.polyline(f.g, { renderer: R, pane: "osm", color: c, weight: w, dashArray: w < 3 ? "4 3" : null, interactive: false, lineCap: "round" }).addTo(grp);
+            if (f.n && w >= 5 && f.g.length > 1) L.tooltip({ permanent: true, direction: "center", className: "osmlbl", pane: "osm" }).setLatLng(f.g[Math.floor(f.g.length / 2)]).setContent(esc(f.n)).addTo(grp);
+          } else if (f.k === "rail") L.polyline(f.g, { renderer: R, pane: "osm", color: "#707070", weight: 3, dashArray: "8 6", interactive: false }).addTo(grp);
+        });
+        (d.points || []).forEach(p => L.tooltip({ permanent: true, direction: "center", className: "osmlbl place", pane: "osm" }).setLatLng(p.p).setContent(esc(p.n)).addTo(grp));
+        $("osmInfo").innerHTML = `<div class="ok">Built-in base map: <b>${esc(d.title)}</b> – ${d.features.length} map features. ${esc(d.attribution)}, ${esc(d.generated)}.</div>`;
+      }
+      osmLayer = grp.addTo(map); map.getContainer().classList.add("osmbg"); $("nobase").hidden = true;
+      if (layerCtl.addOverlay) layerCtl.addOverlay(osmLayer, "OpenStreetMap (built-in)");
+    } catch (err) { console.error(err); $("osmInfo").innerHTML = `<div class="warn">Built-in base map could not be loaded: ${esc(err.message || String(err))}</div>`; }
+  }
+  PD.loadBuiltInBase = () => { if (osmLayer) { map.removeLayer(osmLayer); if (layerCtl.removeLayer) layerCtl.removeLayer(osmLayer); osmLayer = null; } return loadBuiltInBase(); };
   PD.restoreBaseMap().then(rec => { if (rec && rec.blob) showBaseMap(rec, (rec.info || "") + " · restored from this browser"); });
 
   /* ------------------------------------------------------------ export */

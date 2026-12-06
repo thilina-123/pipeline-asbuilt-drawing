@@ -92,3 +92,9 @@ To make one in QGIS: add Google Satellite or ESRI imagery as XYZ Tiles. Then use
 ### Tile server (Portable Basemap Server)
 
 Start PBS on your computer and start a service in it. In the GitHub version, paste the service URL, for example `http://localhost:7080/PBS/rest/services/MyPBSService1/MapServer`, then click **Connect tile server**. ArcGIS MapServer URLs and XYZ templates (`…/{z}/{x}/{y}.png`) also work. Pages inside Claude block every tile server, including one on your own computer, so use an image file there instead.
+
+## Built-in OpenStreetMap base map (works inside Claude)
+
+`basemap/*.json` holds OpenStreetMap features for each project area: roads, buildings, water and land use. The data is © OpenStreetMap contributors (ODbL). The files are published with the app, so the map also shows inside Claude, where online tiles are blocked. After a road shapefile is loaded, the app draws the area that covers it under the road and pipe.
+
+To add a new area, add its bbox `[south, west, north, east]` to `basemap/requests.json` and push. The *Build OpenStreetMap base map data* GitHub Action downloads the data through the Overpass API and commits it.
