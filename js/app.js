@@ -651,6 +651,38 @@
 
   refreshTypeLists();
 
+  /* ------------------------------------------------------------ base map image (own file: works inside Claude too) */
+  let bmLayer = null, bmUrl = null;
+  function showBaseMap(rec, info) {
+    if (bmLayer) { map.removeLayer(bmLayer); bmLayer = null; }
+    if (bmUrl) { URL.revokeObjectURL(bmUrl); bmUrl = null; }
+    if (!rec) { $("bmInfo").textContent = ""; $("bmRemove").hidden = true; return; }
+    bmUrl = URL.createObjectURL(rec.blob);
+    bmLayer = L.imageOverlay(bmUrl, rec.bounds, { opacity: +$("bmOp").value, interactive: false }).addTo(map);
+    if (bmLayer.bringToBack) bmLayer.bringToBack();
+    $("nobase").hidden = true; $("bmRemove").hidden = false;
+    $("bmInfo").innerHTML = `<div class="ok">Base map: <b>${esc(rec.name)}</b><br>${esc(info || rec.info || "")}</div>`;
+    if (!S.layers.length) map.fitBounds(rec.bounds);
+  }
+  async function loadBase(files) {
+    if (!files.length) return;
+    $("bmInfo").textContent = "Placing the image…";
+    try {
+      const near = S.layers.length ? S.proj.toLL(S.layers[0].line.at(S.layers[0].line.L / 2).p) : null;
+      const rec = await PD.loadBaseMap(files, { crs: $("bmCrs").value, utm: S.proj ? S.proj.utm : "+proj=utm +zone=44 +datum=WGS84 +units=m +no_defs", near });
+      S.baseFiles = files; showBaseMap(rec); PD.saveBaseMap(rec);
+    } catch (err) { console.error(err); $("bmInfo").innerHTML = `<div class="warn">Could not use this base map: ${esc(err.message || String(err))}</div>`; }
+  }
+  $("bmFiles").addEventListener("change", e => { loadBase([...e.target.files]); e.target.value = ""; });
+  const bmDrop = $("bmDrop");
+  ["dragover", "dragenter"].forEach(ev => bmDrop.addEventListener(ev, e => { e.preventDefault(); bmDrop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => bmDrop.addEventListener(ev, e => { e.preventDefault(); bmDrop.classList.remove("over"); }));
+  bmDrop.addEventListener("drop", e => loadBase([...e.dataTransfer.files]));
+  $("bmCrs").addEventListener("change", () => { if (S.baseFiles) loadBase(S.baseFiles); });
+  $("bmOp").addEventListener("input", () => { if (bmLayer) bmLayer.setOpacity(+$("bmOp").value); });
+  $("bmRemove").addEventListener("click", () => { showBaseMap(null); S.baseFiles = null; PD.saveBaseMap(null); });
+  PD.restoreBaseMap().then(rec => { if (rec && rec.blob) showBaseMap(rec, (rec.info || "") + " · restored from this browser"); });
+
   /* ------------------------------------------------------------ export */
   const fname = () => (S.data.project.road_name || S.data.project.zone || "Pipeline").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "_") + "_AsBuilt";
   async function download(blob, name) {

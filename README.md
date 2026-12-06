@@ -75,3 +75,16 @@ Leaflet, JSZip, proj4, jsPDF, pdf.js) and for the AI reading (api.anthropic.com)
   - **Save** stores the symbol as a DXF block named `U_<NAME>`.
   - Saved symbols appear in **Add symbol**, marked ★. They are drawn on the map and in the PDF, and are added to the legend automatically.
   - Saved symbols are kept in the project JSON.
+
+
+## Base map image (works inside Claude too)
+
+Pages inside Claude cannot load online map tiles. Instead, load your own georeferenced image under **Step 1 ▸ Base map**. Accepted files:
+
+- a GeoTIFF;
+- a JPG/PNG with its world file (.jgw / .pgw / .wld), plus a .prj if you have one;
+- a KMZ/KML ground overlay.
+
+The coordinate system is detected automatically. You can also choose it: Web Mercator, WGS84, UTM, SLD99 (EPSG:5235) or Kandawala (EPSG:5234). The image is re-projected in the browser and remembered in this browser.
+
+To make one in QGIS: add Google Satellite or ESRI imagery as XYZ Tiles. Then use *Project ▸ Import/Export ▸ Export Map to Image* with *Append georeference information* ticked. This gives a .png + .pgw.

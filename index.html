@@ -26,6 +26,30 @@
           <b>Choose or drop</b> a .zip, or the .shp + .prj files.<br><small>Two road-edge lines (e.g. LEFT / RITE) or one centre line. WGS84 or projected.</small>
         </label>
         <div id="layerInfo" class="info"></div>
+        <details class="bm" id="bmBox" open>
+          <summary><b>Base map</b> <span class="muted small">(satellite / survey image under the road)</span></summary>
+          <label class="drop small" id="bmDrop">
+            <input type="file" id="bmFiles" multiple accept=".tif,.tiff,.jpg,.jpeg,.png,.webp,.jgw,.pgw,.tfw,.wld,.jpgw,.pngw,.tifw,.prj,.kmz,.kml">
+            <b>Choose or drop a base map image</b><br>GeoTIFF, or JPG/PNG + its world file (.jgw / .pgw / .wld), or a KMZ image overlay
+          </label>
+          <div class="grid2">
+            <label>Coordinate system of the image
+              <select id="bmCrs"><option value="AUTO">Auto detect</option><option value="WEBMERC">Web Mercator (EPSG:3857 – QGIS / Google)</option><option value="WGS84">WGS84 lat/long (EPSG:4326)</option><option value="UTM">UTM WGS84 (same zone as the road)</option><option value="SLD99">SLD99 Sri Lanka Grid (EPSG:5235)</option><option value="KANDAWALA">Kandawala (EPSG:5234)</option></select>
+            </label>
+            <label>Image transparency<input type="range" id="bmOp" min="0.1" max="1" step="0.05" value="0.9"></label>
+          </div>
+          <div id="bmInfo" class="small muted"></div>
+          <button class="btn ghost" id="bmRemove" hidden>Remove base map</button>
+          <details class="small"><summary>How to get a base map image (free, QGIS)</summary>
+            <ol class="small">
+              <li>In QGIS, open <i>XYZ Tiles</i> in the Browser panel and add Google Satellite or ESRI World Imagery (or open your survey GeoTIFF).</li>
+              <li>Zoom to the road.</li>
+              <li><i>Project ▸ Import/Export ▸ Export Map to Image</i>. Tick <i>Append georeference information</i>, set 300 dpi, and save as PNG.</li>
+              <li>Select the <b>.png</b> and the <b>.pgw</b> here together (add the .prj too if QGIS made one).</li>
+            </ol>
+            The image is kept in this browser, so it reappears the next time you open the app.
+          </details>
+        </details>
       </div>
     </section>
     <!-- STEP 2 -->
@@ -121,7 +145,7 @@
       </div>
     </section>
   </aside>
-  <div id="mapwrap"><div id="map"></div><div id="tools" class="tools"></div><div id="toolPanel" class="toolpanel" hidden></div><div id="nobase" class="nobase" hidden>Background map tiles cannot load here (Claude pages block online images). Road and pipeline are drawn from your shapefile.</div><div id="hint" class="hint" hidden>Click on a road line to set the pipeline start point</div></div>
+  <div id="mapwrap"><div id="map"></div><div id="tools" class="tools"></div><div id="toolPanel" class="toolpanel" hidden></div><div id="nobase" class="nobase" hidden>Online map tiles cannot load inside Claude. Add your own satellite or survey image in <b>Step 1 ▸ Base map</b>. It shows here under the road and pipe.</div><div id="hint" class="hint" hidden>Click on a road line to set the pipeline start point</div></div>
 </main>
 <div id="pdfModal" class="modal" hidden><div class="modal-in"><button class="btn ghost" id="closePdf">Close</button><iframe id="pdfFrame" title="PDF preview"></iframe></div></div>
 
@@ -134,6 +158,7 @@
 <script src="js/lib.js"></script>
 <script src="js/sheets.js"></script>
 <script src="js/ai.js"></script>
+<script src="js/basemap.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
