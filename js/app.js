@@ -228,7 +228,11 @@
   let dprFile = null, aiAbort = null;
   try { const k = localStorage.getItem("pd_api_key"); if (k) { $("apiKey").value = k; $("rememberKey").checked = true; } const m = localStorage.getItem("pd_model"); if (m) $("aiModel").value = m; } catch (e) { /* storage blocked */ }
   function setDpr(f) { if (!f) return; dprFile = f; $("dprFileInfo").textContent = `${f.name} – ${(f.size / 1048576).toFixed(1)} MB`; refreshAiBtn(); }
-  function refreshAiBtn() { $("readDpr").disabled = !(dprFile && $("apiKey").value.trim()); }
+  function refreshAiBtn() {
+    const hasKey = !!$("apiKey").value.trim();
+    $("readDpr").disabled = !(dprFile && hasKey);
+    $("aiStatus").innerHTML = !dprFile ? "" : !hasKey ? '<div class="warn">Enter your Anthropic API key to enable “Read DPR with AI” · AI බොත්තම සක්‍රිය වීමට API Key එක ඇතුළත් කරන්න</div>' : (S.layers.length && !S.start ? '<div class="warn">Tip: set the start point on the map (step 2) before reading</div>' : "");
+  }
   $("dprFile").addEventListener("change", e => setDpr(e.target.files[0]));
   const dd = $("dprDrop");
   ["dragover", "dragenter"].forEach(ev => dd.addEventListener(ev, e => { e.preventDefault(); dd.classList.add("over"); }));
