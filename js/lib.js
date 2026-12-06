@@ -207,6 +207,13 @@ const B = {
   END_CAP: [E.line(L0, [0, -1], [0, 1]), E.line(L0, [.35, -1], [.35, 1]), E.line(L0, [0, -1], [.35, -1]), E.line(L0, [0, 1], [.35, 1])],
   WASHOUT_FILL_CHAMBER: [E.rect(L0, -1, -1, 1, 1)],
   JOINT_BALL: [E.circ(L0, [0, 0], .7), ...E.halfdisc(L0, [0, 0], .7)],
+  /* Athimale plan symbols: "E" type culvert = bracket on each road edge, ends turned away from the road */
+  E_CULVERT: [E.pline(L0, [[-3.2, 2.2], [-2.4, 1.2], [2.4, 1.2], [3.2, 2.2]]), E.pline(L0, [[-3.2, -2.2], [-2.4, -1.2], [2.4, -1.2], [3.2, -2.2]])],
+  /* road crossing = sleeve box across the road with the pipe through it */
+  ROAD_CROSSING: [E.rect(L0, -3, -1, 3, 1), E.line(L0, [-4, 0], [4, 0]), E.line(L0, [-3, -1], [-2, 1]), E.line(L0, [2, -1], [3, 1])],
+  STUB_FLANGE: [E.rect(L0, -.25, -1.1, .25, 1.1), E.rect(L0, .25, -.7, .55, .7)],
+  AIR_VALVE_TEE: [E.line(L0, [0, 0], [0, 2.2]), E.line(L0, [-1, 2.2], [1, 2.2]), E.circ(L0, [0, 3.4], 1.1)],
+  WASHOUT_TEE: [E.line(L0, [0, 0], [0, -2.2]), E.line(L0, [-1, -2.2], [1, -2.2]), E.circ(L0, [0, -3.4], 1.1), ...E.halfdisc(L0, [0, -3.4], 1.1)],
   JD_TAG: [E.rect(L0, 0, 0, 11, 5.5), E.attdef(L0, "JD", [1.2, 1.3], 3.0, "JD 1")],
   NORTH_ARROW: [E.circ(L0, [0, 0], 4), E.text(L0, [-1.3, -1.6], 3.2, "N"), E.line(L0, [0, -16], [0, -4]), E.line(L0, [0, 4], [0, 16]),
     E.rect(L0, -1.2, 4, 1.2, 7), E.pline(L0, [[-1.2, -4], [1.2, -4], [1.6, -8], [-1.6, -8]], true),
@@ -227,6 +234,10 @@ PD.FITTING_TYPES = {
   STUB: { sym: "JOINT_TICK", name: "Stub / joint", rot: true },
   END_CAP: { sym: "END_CAP", name: "End cap", rot: true },
   WASHOUT_FILL_CHAMBER: { sym: "WASHOUT_FILL_CHAMBER", name: "Washout fill chamber", rot: true },
+  REDUCING_TEE: { sym: "TEE", name: "Reducing tee", rot: true },
+  STUB_FLANGE: { sym: "STUB_FLANGE", name: "Stub flange", rot: true },
+  AIR_VALVE_TEE: { sym: "AIR_VALVE_TEE", name: "Air valve tee", rot: true },
+  WASHOUT_TEE: { sym: "WASHOUT_TEE", name: "Washout tee", rot: true },
 };
 /* user-drawn symbols: shapes in paper mm, origin = insertion point on the pipe, +x = along the pipe */
 PD.customToEnts = function (shapes) {
@@ -264,7 +275,8 @@ PD.BASE_LAYERS = [["BORDER", 7, "CONTINUOUS"], ["TITLE-BLOCK", 7, "CONTINUOUS"],
   ["PIPE-BRANCH", 3, "CONTINUOUS"], ["FITTINGS", 6, "CONTINUOUS"], ["TEXT-LABEL", 7, "CONTINUOUS"], ["TEXT-CHAINAGE", 2, "CONTINUOUS"],
   ["LEADER", 7, "CONTINUOUS"], ["CHAINAGE-STRIP", 7, "CONTINUOUS"], ["JUNCTION-TAG", 7, "CONTINUOUS"], ["MATCH-LINE", 7, "CONTINUOUS"],
   ["NORTH-ARROW", 7, "CONTINUOUS"], ["LEGEND", 7, "CONTINUOUS"], ["KEY-PLAN", 7, "CONTINUOUS"], ["CULVERT", 8, "CONTINUOUS"],
-  ["NOTES", 7, "CONTINUOUS"], ["TIE-MEASURE", 9, "CONTINUOUS"]];
+  ["NOTES", 7, "CONTINUOUS"], ["TIE-MEASURE", 9, "CONTINUOUS"], ["CENTRE-LINE", 1, "CENTER"], ["ENG-LINE", 3, "DASHED"],
+  ["ROAD-CROSSING", 4, "CONTINUOUS"], ["STRUCTURE", 8, "CONTINUOUS"], ["JD-DETAIL", 7, "CONTINUOUS"], ["CULVERT-DETAIL", 7, "CONTINUOUS"]];
 const LTS = [["CONTINUOUS", "Solid line", []], ["DASHED", "__ __ __", [3, -1.5]], ["CENTER", "____ _ ____", [12, -2, 2, -2]], ["DASHDOT", "__ . __ .", [6, -1.5, 0, -1.5]], ["HIDDEN", "_ _ _", [1.5, -1]]];
 PD.LTS = LTS;
 

@@ -26,10 +26,10 @@
     const first = segs.length ? Math.min(...segs.map(s => s.a)) : cfg.startCh, end = segs.length ? Math.max(...segs.map(s => s.b)) : cfg.startCh;
     for (let i = 1; i < segs.length; i++) if (Math.abs(segs[i - 1].b - segs[i].a) > 0.01) warn.push(`Pipe segments not continuous: ${chs(segs[i - 1].b)} -> ${chs(segs[i].a)}`);
     const raw = [];
+    const sh = parseFloat(D.alignment?.shoulder_m) || 1.0;
     const ties = (D.ties || []).map(t => {
       const c = fc(t.ch), d = parseFloat(t.dist), ref = String(t.ref || "E").toUpperCase()[0];
       if (!isFinite(c) || !isFinite(d)) return null;
-      const sh = parseFloat(D.alignment?.shoulder_m) || 1.0;
       let o;
       if (cfg.refIsEdge) { o = ref === "C" ? d - halfW(c) : ref === "S" ? d + sh : d; }
       else { o = ref === "C" ? d : halfW(c) + (ref === "S" ? d + sh : d); }
@@ -63,7 +63,44 @@
         strip: f.strip || String(f.label || FT.name.toUpperCase()).split("\\P")[0], jd: f.jd || "", branch: parseFloat(f.branch_m) || 0, idx, rotation: f.rotation };
     }).filter(Boolean).sort((a, b) => a.ch - b.ch);
     fits.forEach(f => { if (f.ch < first - .01 || f.ch > end + .01) warn.push(`Fitting outside the pipe range: ${chs(f.ch)} ${f.strip}`); });
-    const culv = (D.culverts || []).map(c => ({ a: fc(c.from), b: fc(c.to), label: c.label || "CULVERT CROSSING" })).filter(c => isFinite(c.a) && isFinite(c.b));
+    /* reference offsets measured along NRM from the reference line R (positive = pipe side) */
+    const edgeOff = ch => cfg.refIsEdge ? 0 : halfW(ch);            // near road edge
+    const farOff = ch => cfg.refIsEdge ? -2 * halfW(ch) : -halfW(ch); // far road edge
+    const centreOff = ch => cfg.refIsEdge ? -halfW(ch) : 0;           // road centre line
+    const engOff = ch => edgeOff(ch) + sh;                            // road engineering (shoulder / presentation) line
+    const offPt = (ch, o) => { const r = R.at(chD(ch)), n = NRM(r.u); return [r.p[0] + n[0] * o, r.p[1] + n[1] * o]; };
+    const offLine = (fn, c0, c1) => {
+      const set = new Set([c0, c1]);
+      R.cum.forEach(c => { const ch = c - cfg.s0 + cfg.startCh; if (ch > c0 && ch < c1) set.add(ch); });
+      for (let c = Math.ceil(c0 / 5) * 5; c < c1; c += 5) set.add(c);
+      return [...set].sort((a, b) => a - b).map(c => offPt(c, fn(c)));
+    };
+    const measureAt = ch => {
+      const o = off(ch), hw = halfW(ch);
+      let dpr = null; raw.forEach(t => { if (!dpr || Math.abs(t.c - ch) < Math.abs(dpr.c - ch)) dpr = t; });
+      return { ch, pipe: o, edge: o - edgeOff(ch), centre: o - centreOff(ch), eng: o - engOff(ch), roadW: 2 * hw, shoulder: sh, dpr: dpr && Math.abs(dpr.c - ch) < 0.51 ? dpr : null };
+    };
+    let cvn = 0;
+    const culv = (D.culverts || []).map((c, idx) => {
+      let a = fc(c.from), b = fc(c.to); if (!isFinite(b)) b = a; if (!isFinite(a)) a = b;
+      if (!isFinite(a)) return null; if (b < a) [a, b] = [b, a];
+      const lt = /"\s*([A-Z])\d*\s*"\s*TYPE/i.exec(String(c.label || ""));
+      const type = String(c.type || (lt ? lt[1] : "E")).toUpperCase()[0] || "E"; cvn++;
+      const label = c.label && c.label !== "CULVERT CROSSING" ? c.label : (type === "E" ? `" E " TYPE\\PCULVERT ${String(cvn).padStart(2, "0")}` : `CULVERT ${String(cvn).padStart(2, "0")}`);
+      return { a, b, type, label, n: cvn, idx, detail: c.detail === undefined || c.detail === "" ? type === "E" : c.detail === true || c.detail === "yes", side: c.side || cfg.side, di: parseInt(c.di_dia, 10) || 100, di_set: !!parseInt(c.di_dia, 10), pe: parseInt(c.pe_dia, 10) || 0, washout: c.washout !== false && c.washout !== "no", airvalve: c.air_valve !== false && c.air_valve !== "no" };
+    }).filter(Boolean);
+    /* road crossings: the pipe (or a branch) crosses the road at an angle (90 = square) */
+    const cross = (D.crossings || []).map((c, i) => {
+      const ch = fc(c.ch); if (!isFinite(ch)) return null;
+      const ang = Math.min(Math.max(parseFloat(c.angle) || 90, 15), 165) * Math.PI / 180;
+      const r = R.at(chD(ch)), n = NRM(r.u), u = r.u, p0 = pipePt(ch).p;
+      const dir = [u[0] * Math.cos(ang) - n[0] * Math.sin(ang), u[1] * Math.cos(ang) - n[1] * Math.sin(ang)];
+      const perp = off(ch) - farOff(ch) + (parseFloat(c.beyond_m) || 1.5), len = perp / Math.sin(ang);
+      const kIn = (off(ch) - edgeOff(ch)) / Math.sin(ang), kOut = (off(ch) - farOff(ch)) / Math.sin(ang);
+      const P = k => [p0[0] + dir[0] * k, p0[1] + dir[1] * k];
+      return { ch, idx: i, label: c.label || "ROAD CROSSING", sleeve: c.sleeve || "", dia: parseInt(c.dia, 10) || 0, angle: ang * 180 / Math.PI, dir, p0, p1: P(len), inPt: P(kIn), outPt: P(kOut),
+        roadLen: kOut - kIn, pipeLen: len, edgeDist: off(ch) - edgeOff(ch), jd: c.jd || "" };
+    }).filter(Boolean).sort((a, b) => a.ch - b.ch);
     const mch = (D.material_changes || []).map(m => ({ ch: fc(m.ch), label: m.label })).filter(m => isFinite(m.ch));
     if (chD(end) > R.L + 15) warn.push(`Pipe end ${chs(end)} is ${(chD(end) - R.L).toFixed(1)} m beyond the end of the road line (extrapolated).`);
     if (chD(first) < -15) warn.push(`Pipe start ${chs(first)} is ${(-chD(first)).toFixed(1)} m before the start of the road line (extrapolated).`);
@@ -79,7 +116,21 @@
     const notesM = (D.annotations || []).map(a => {
       try { return { a: cfg.toM ? cfg.toM(a.a) : a.a, b: cfg.toM ? cfg.toM(a.b) : a.b, text: String(a.text || "") }; } catch (e) { return null; }
     }).filter(Boolean);
-    return { cfg, R, NRM, chD, halfW, segs, rawTies: raw.sort((x, y) => x.c - y.c), notesM, first, end, ties, off, pipePt, pipePoly, fits, culv, mch, reg, warn, info };
+    /* junction details: user records + any JD tag on a fitting that has no record yet */
+    const segAt = ch => segs.find(x => ch >= x.a - .01 && ch <= x.b + .01) || segs[0] || { dia: 0, mat: "" };
+    const jdTpl = f => /FLOW/.test(f.type) ? "FLOWMETER" : /RED/.test(f.type + f.label) ? "REDTEE" : /END|STUB/.test(f.type) ? "TEE_END" : "TEE_VALVE";
+    const jrec = (D.junctions || []).map(j => ({ ...j }));
+    fits.filter(f => f.jd).forEach(f => { if (!jrec.some(j => String(j.jd).replace(/\s/g, "") === String(f.jd).replace(/\s/g, ""))) jrec.push({ jd: f.jd, ch: chs(f.ch), template: jdTpl(f), auto: true }); });
+    cross.filter(c => c.jd).forEach(c => { if (!jrec.some(j => String(j.jd).replace(/\s/g, "") === String(c.jd).replace(/\s/g, ""))) jrec.push({ jd: c.jd, ch: chs(c.ch), template: "CROSSING", auto: true }); });
+    const junctions = jrec.map(j => {
+      const ch = fc(j.ch), sg = segAt(isFinite(ch) ? ch : first), md = sg.dia || 110, mm = sg.mat === "DI" ? "DI" : "PE";
+      const t = j.template || "TEE_VALVE", bd = parseInt(j.branch_dia, 10) || 90, vd = parseInt(j.valve_dia, 10) || (bd >= 100 ? bd : 80);
+      return { jd: String(j.jd || "JD"), ch, template: t, auto: !!j.auto,
+        main: j.main || `${md}mm %%c ${mm} PIPE`, branch: j.branch || `${bd}mm %%c PE PIPE`,
+        tee: j.tee || (t === "REDTEE" ? `${md}mm x ${bd}mm %%c\\PREDUCING TEE` : `${bd}mm x ${bd}mm %%c\\PHDPE TEE`),
+        valve: j.valve || `${vd}mm %%c\\PSECTION VALVE`, flange: j.flange || `${bd}mm %%c STUB FLANGE`, note: j.note || "", existing: !!j.existing };
+    }).sort((a, b) => (a.ch || 0) - (b.ch || 0));
+    return { cfg, R, NRM, chD, halfW, sh, edgeOff, farOff, centreOff, engOff, offPt, offLine, measureAt, cross, junctions, segs, rawTies: raw.sort((x, y) => x.c - y.c), notesM, first, end, ties, off, pipePt, pipePoly, fits, culv, mch, reg, warn, info };
   };
 
   /* ---------------------------------------------------------------- sheets */
@@ -137,6 +188,9 @@
     const used = new Set(PL.fits.map(f => f.sym));
     [["TEE", "TEE"], ["END_CAP", "END CAP"], ["JOINT_TICK", "BEND / COUPLING / STUB"], ["WASHOUT_FILL_CHAMBER", "WASHOUT FILL CHAMBER"]].forEach(r => { if (used.has(r[0])) LEG_ROWS.push(r); });
     Object.values(PD.FITTING_TYPES).forEach(t => { if (t.custom && used.has(t.sym)) LEG_ROWS.push([t.sym, String(t.name).toUpperCase()]); });
+    [["STUB_FLANGE", "STUB FLANGE"], ["AIR_VALVE_TEE", "AIR VALVE TEE"], ["WASHOUT_TEE", "WASHOUT TEE"]].forEach(r => { if (used.has(r[0])) LEG_ROWS.push(r); });
+    if (PL.culv.some(c => c.type === "E")) LEG_ROWS.push(["E_CULVERT", '"E" TYPE CULVERT']);
+    if (PL.cross.length) LEG_ROWS.push(["ROAD_CROSSING", "ROAD CROSSING"]);
     const LEG_LINES = [["PIPE-EXISTING", "EXISTING HDPE PIPE LINE", 0], ...Object.keys(pipeLayers).map(n => [n, pipeLayers[n].s.legend, wSheet(pipeLayers[n].s.dia)])];
     function legend(ox, oy, lx, ly, h = 1.6) {
       const out = [E.text("LEGEND", [ox + lx, oy + ly], 2.0, "LEGEND"), E.line("LEGEND", [ox + lx, oy + ly - .6], [ox + lx + 11, oy + ly - .6])];
@@ -153,6 +207,18 @@
       return out;
     }
     const allPipe = PL.pipePoly(PL.first, PL.end);
+    /* culvert bracket / crossing box geometry in metres; mpm = metres per paper-mm (keeps symbols readable at any scale) */
+    function culvNear(cv, mpm = 1) { const cm = (cv.a + cv.b) / 2; return Math.max(PL.off(cm), PL.edgeOff(cm)) + Math.max(1, 1.4 * mpm); }
+    function culvGeom(cv, mpm = 1) {
+      const L = Math.max(cv.b - cv.a, 4 * mpm), cm = (cv.a + cv.b) / 2, a = cm - L / 2, b = cm + L / 2, f = Math.max(1, 1.2 * mpm);
+      const nearO = culvNear(cv, mpm), farO = PL.farOff(cm) - Math.max(1, 1.4 * mpm);
+      return [[nearO, 1], [farO, -1]].map(([o, sg]) => [PL.offPt(a - f, o + sg * f), ...PL.offLine(() => o, a, b), PL.offPt(b + f, o + sg * f)]);
+    }
+    function crossGeom(cr, mpm = 1) {
+      const w = Math.max(.9, 1.1 * mpm), ext = Math.max(.6, .8 * mpm), d = cr.dir, nx = -d[1], ny = d[0];
+      const A = [cr.inPt[0] - d[0] * ext, cr.inPt[1] - d[1] * ext], Bp = [cr.outPt[0] + d[0] * ext, cr.outPt[1] + d[1] * ext];
+      return { box: [[A[0] + nx * w, A[1] + ny * w], [Bp[0] + nx * w, Bp[1] + ny * w], [Bp[0] - nx * w, Bp[1] - ny * w], [A[0] - nx * w, A[1] - ny * w]], mid: [(A[0] + Bp[0]) / 2, (A[1] + Bp[1]) / 2] };
+    }
     function fitBox(pts, W, H) {
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -182,6 +248,11 @@
     });
     PL.ties.forEach(([c, o]) => { const r = R.at(PL.chD(c)), n = NRM(r.u); MODEL.push(E.line("TIE-MEASURE", r.p, [r.p[0] + n[0] * o, r.p[1] + n[1] * o])); });
     PL.notesM.forEach(nt => { MODEL.push(E.line("TEXT-LABEL", nt.a, nt.b), E.text("TEXT-LABEL", [(nt.a[0] + nt.b[0]) / 2, (nt.a[1] + nt.b[1]) / 2], .8, nt.text)); });
+    if (PL.first < PL.end) {
+      MODEL.push(E.pline("CENTRE-LINE", PL.offLine(PL.centreOff, PL.first, PL.end)), E.pline("ENG-LINE", PL.offLine(PL.engOff, PL.first, PL.end)));
+      PL.culv.forEach(cv => { if (cv.type === "E") culvGeom(cv).forEach(br => MODEL.push(E.pline("CULVERT", br))); else [cv.a, cv.b].forEach(cc => MODEL.push(E.line("CULVERT", PL.offPt(cc, PL.farOff(cc) - 2), PL.offPt(cc, culvNear(cv))))); });
+      PL.cross.forEach(cr => { const g = crossGeom(cr); MODEL.push(E.pline("ROAD-CROSSING", g.box, true), E.pline("PIPE-BRANCH", [cr.p0, cr.p1]), E.text("TEXT-LABEL", g.mid, .8, `${chs(cr.ch)} ${cr.label} L=${cr.roadLen.toFixed(2)}m`)); });
+    }
     for (let c = Math.ceil(PL.first / 100) * 100; c <= PL.end; c += 100) {
       const r = R.at(PL.chD(c)), n = NRM(r.u);
       MODEL.push(E.line("TEXT-CHAINAGE", r.p, [r.p[0] + n[0] * 14, r.p[1] + n[1] * 14]), E.text("TEXT-CHAINAGE", [r.p[0] + n[0] * 15, r.p[1] + n[1] * 15], 1.5, chs(c), Math.atan2(n[1], n[0]) * 180 / Math.PI));
@@ -205,6 +276,23 @@
         const r = PL.pipePt(f.ch); out.push(E.ins("FITTINGS", f.sym, T(r.p), .7, f.rot ? Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI : 0));
       });
       PL.fits.filter(f => f.jd).forEach(f => { const q = T(PL.pipePt(f.ch).p); out.push(E.ins("JUNCTION-TAG", "JD_TAG", [q[0] + 2, q[1] - 12], .7, 0, { JD: f.jd }), E.line("LEADER", q, [q[0] + 2, q[1] - 8])); });
+      const placed = [];
+      for (let c = Math.ceil((PL.first + 1) / step) * step; c <= PL.end; c += step) { // chainage texts as obstacles
+        const r = R.at(PL.chD(c)), n = NRM(r.u), q = T(r.p), a = [q[0] + n[0] * 4, q[1] + n[1] * 4], b = [q[0] + n[0] * 18, q[1] + n[1] * 18];
+        placed.push([Math.min(a[0], b[0]) - 1.5, Math.min(a[1], b[1]) - 1.5, Math.abs(a[0] - b[0]) + 3, Math.abs(a[1] - b[1]) + 3]);
+      }
+      PL.fits.filter(f => f.jd).forEach(f => { const q = T(PL.pipePt(f.ch).p); placed.push([q[0] + .5, q[1] - 13.5, 9, 5]); });
+      const freeY = (x, y0, w, h, dir) => { let y = y0; for (let k = 0; k < 12; k++) { if (!placed.some(b => x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1])) break; y += dir * 6; } placed.push([x, y, w, h]); return y; };
+      PL.culv.forEach((cv, i) => {
+        const r = PL.pipePt((cv.a + cv.b) / 2), q = T(r.p), ang = Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI, lines = String(cv.label).split("\\P");
+        const w = Math.max(...lines.map(l => l.length)) * 1.7 * .7, h = lines.length * 2.6, dir = i % 2 ? -1 : 1, y = freeY(q[0] + 4, dir > 0 ? q[1] + 9 : q[1] - 12 - h, w, h, dir);
+        out.push(cv.type === "E" ? E.ins("CULVERT", "E_CULVERT", q, .45, ang) : E.circ("CULVERT", q, .8), ...E.mtext("TEXT-LABEL", [q[0] + 4, y + h - 1.7], 1.7, String(cv.label)), E.line("LEADER", [q[0] + .6, q[1] + dir * 1.2], [q[0] + 3.6, dir > 0 ? y - .4 : y + h]));
+      });
+      PL.cross.forEach(cr => {
+        const q = T(cr.p0), ang = Math.atan2(cr.dir[1], cr.dir[0]) * 180 / Math.PI, y = freeY(q[0] + 4, q[1] - 10, 24, 2.6, -1);
+        out.push(E.ins("ROAD-CROSSING", "ROAD_CROSSING", q, .45, ang), E.text("TEXT-LABEL", [q[0] + 4, y], 1.7, String(cr.label).toUpperCase()), E.line("LEADER", [q[0] + .5, q[1] - 1], [q[0] + 3.6, y + 2]));
+        if (cr.jd) out.push(E.ins("JUNCTION-TAG", "JD_TAG", [q[0] - 12, q[1] - 12], .7, 0, { JD: cr.jd }));
+      });
       [[PL.first, "START " + chs(PL.first)], [PL.end, "END " + chs(PL.end)]].forEach(([c, s]) => {
         const q = T(PL.pipePt(c).p); out.push(...E.mtext("TEXT-LABEL", [Math.min(q[0] - 8, ox + 365), q[1] + 16], 2.2, s), E.line("LEADER", q, [q[0] - 2, q[1] + 13]));
       });
@@ -248,15 +336,27 @@
         const b = [tip[0] - ux * L, tip[1] - uy * L];
         return E.solid(lay, [tip, [b[0] - uy * Wd, b[1] + ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd]]);
       };
+      /* optional reference lines on the plan */
+      if (AL.show_centre_line) out.push(E.pline("CENTRE-LINE", PL.offLine(PL.centreOff, c0, c1).map(T)));
+      if (AL.show_eng_line) out.push(E.pline("ENG-LINE", PL.offLine(PL.engOff, c0, c1).map(T)));
+      /* "E" type culverts: bracket on each road edge (Athimale symbol) */
       PL.culv.forEach(cv => {
-        if (cv.a < c1 && cv.b > c0) {
-          [Math.max(cv.a, c0), Math.min(cv.b, c1)].forEach(cc => {
-            const r = R.at(PL.chD(cc)), n = NRM(r.u), o = PL.off(cc) + 4;
-            out.push(E.line("CULVERT", T([r.p[0] - n[0] * 3, r.p[1] - n[1] * 3]), T([r.p[0] + n[0] * o, r.p[1] + n[1] * o])));
-          });
-          const cm = (Math.max(cv.a, c0) + Math.min(cv.b, c1)) / 2;
-          items.push({ q: T(R.at(PL.chD(cm)).p), lines: String(cv.label).split("\\P"), culvert: true });
-        }
+        if (cv.b < c0 - 2 || cv.a > c1 + 2) return;
+        if (cv.type === "E") culvGeom(cv, 1 / sc).forEach(br => out.push(E.pline("CULVERT", br.map(T))));
+        else [Math.max(cv.a, c0), Math.min(cv.b, c1)].forEach(cc => out.push(E.line("CULVERT", T(PL.offPt(cc, PL.farOff(cc) - 2)), T(PL.offPt(cc, culvNear(cv, 1 / sc))))));
+        const cm = Math.min(Math.max((cv.a + cv.b) / 2, c0), c1);
+        items.push({ q: T(PL.offPt(cm, culvNear(cv, 1 / sc))), lines: String(cv.label).split("\\P"), culvert: true });
+        strip.push([cv.a, String(cv.label).replace(/\\P/g, " ").replace(/"\s*E\s*"/, '"E"')]);
+      });
+      /* road crossings: sleeve box across the road + the crossing pipe */
+      PL.cross.forEach(cr => {
+        if (cr.ch < c0 - 1e-6 || cr.ch > c1 + 1e-6) return;
+        const g = crossGeom(cr, 1 / sc);
+        out.push(E.pline("ROAD-CROSSING", g.box.map(T), true), E.pline("PIPE-BRANCH", [cr.p0, cr.p1].map(T), false, .3));
+        const lines = [cr.label.toUpperCase()].concat(cr.sleeve ? [cr.sleeve.toUpperCase()] : [], [`L = ${cr.roadLen.toFixed(2)}m @ ${Math.round(cr.angle)}%%d`]);
+        items.push({ q: T(g.mid), lines, culvert: true });
+        strip.push([cr.ch, cr.label.toUpperCase()]);
+        if (cr.jd) out.push(E.ins("JUNCTION-TAG", "JD_TAG", [T(cr.p1)[0] + 1, T(cr.p1)[1] - 8], .8, 0, { JD: cr.jd }));
       });
       /* fittings: symbol on the pipe, chainages stacked vertically under the pipe, one label per group above the road */
       const fitsIn = PL.fits.filter(f => f.ch >= c0 - 1e-6 && f.ch <= c1 + 1e-6).map(f => {
@@ -395,6 +495,161 @@
       });
       out.push(E.text("CHAINAGE-STRIP", [xa, SY - 26], 1.8, "CHAINAGE STRIP - NOT TO SCALE"));
       sheets.push({ code: "PL" + String(k).padStart(2, "0"), E: out, ox, oy });
+    });
+
+    /* ---------------- junction detail sheets (JD, not to scale) – Athimale "ROAD JUNCTION DETAIL" style */
+    const arrowTo = (tip, from, lay = "LEADER") => {
+      const dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, L = 1.8, Wd = .45, b = [tip[0] - ux * L, tip[1] - uy * L];
+      return E.solid(lay, [tip, [b[0] - uy * Wd, b[1] + ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd]]);
+    };
+    /* label text at `at` (left / right aligned), leader + arrow to `tip` */
+    function callout(out, lay, text, at, tip, h = 2.1, right = false) {
+      const lines = String(text).split("\\P"), w = Math.max(...lines.map(l => l.replace(/%%[cd]/g, "X").length)) * h * .74;
+      const x = right ? at[0] - w : at[0];
+      lines.forEach((l, i) => out.push(E.text(lay, [x, at[1] - i * h * 1.45], h, l)));
+      const from = [right ? at[0] + 1 : at[0] - 1, at[1] + h * .35];
+      const anchor = tip[0] < x ? [x - .8, at[1] + h * .35] : tip[0] > x + w ? [x + w + .8, at[1] + h * .35] : [Math.min(Math.max(tip[0], x), x + w), tip[1] > at[1] ? at[1] + h * 1.2 : at[1] - (lines.length - 1) * h * 1.45 - .8];
+      out.push(E.line("LEADER", anchor, tip), arrowTo(tip, anchor));
+      return from;
+    }
+    const BALL = (out, p) => out.push(E.ins("JD-DETAIL", "JOINT_BALL", p, 1.2));
+    const KS = 1.7; // symbol scale on detail sheets
+    function vChain(out, x, yTop, yBot, j, down) {
+      // branch with ball, stub flange, section valve, stub flange (down: from yTop going down; else going up)
+      const s = down ? -1 : 1, y0 = down ? yTop : yBot, at = k => [x, y0 + s * k];
+      out.push(E.pline("JD-DETAIL", [[x, yTop], [x, yBot]], false, .35));
+      BALL(out, at(14));
+      out.push(E.ins("JD-DETAIL", "STUB_FLANGE", at(26), KS, 90), E.ins("JD-DETAIL", "SECTION_VALVE", at(35), KS, 90), E.ins("JD-DETAIL", "STUB_FLANGE", at(44), KS, 270));
+      callout(out, "JD-DETAIL", j.flange, [x + 10, at(26)[1] + .8], [x + 2.2, at(26)[1]]);
+      callout(out, "JD-DETAIL", j.valve, [x - 8, at(35)[1] + 1.5], [x - 2.8, at(35)[1]], 2.1, true);
+      callout(out, "JD-DETAIL", j.flange, [x + 10, at(44)[1] - .2], [x + 2.2, at(44)[1]]);
+      callout(out, "JD-DETAIL", j.branch, [x - 8, at(7)[1] + .7], [x - .4, at(7)[1]], 2.1, true);
+      callout(out, "JD-DETAIL", j.branch, [x - 8, at(55)[1] + .7], [x - .4, at(55)[1]], 2.1, true);
+    }
+    function jdPanel(out, px, py, W, H, j) {
+      const cx = px + W / 2, t = j.template;
+      out.push(E.rect("JD-DETAIL", px + 3, py + H - 11, px + 16, py + H - 3), E.text("JD-DETAIL", [px + 4.2, py + H - 8.6], 3.2, j.jd.replace(/^JD\s*/i, "JD ")));
+      if (t === "REDTEE") {
+        const my = py + 24;
+        out.push(E.pline("JD-DETAIL", [[px + 6, my], [px + W - 6, my]], false, .45), E.line("JD-DETAIL", [cx - 9, my], [cx, my + 9]), E.line("JD-DETAIL", [cx + 9, my], [cx, my + 9]), E.line("JD-DETAIL", [cx, my], [cx, my + 9]));
+        BALL(out, [cx - 9, my]); BALL(out, [cx + 9, my]);
+        vChain(out, cx, py + H - 16, my + 9, { ...j, branch: j.branch }, false);
+        callout(out, "JD-DETAIL", j.main, [px + 6, my - 7], [px + 22, my - .3]);
+        callout(out, "JD-DETAIL", j.main, [px + W - 6, my - 7], [px + W - 22, my - .3], 1.9, true);
+        callout(out, "JD-DETAIL", j.tee, [cx - 10, my - 12], [cx, my - .3]);
+      } else if (t === "FLOWMETER") {
+        const both = !(j.side === "LHS" || j.side === "RHS");
+        const rows = both ? [[py + H - 36, "L.H.S"], [py + 34, "R.H.S"]] : [[py + H / 2, j.side === "LHS" ? "L.H.S" : "R.H.S"]];
+        if (both) { out.push(E.pline("CENTRE-LINE", [[px + 8, py + H / 2], [px + W - 8, py + H / 2]])); out.push(E.text("JD-DETAIL", [px + W * .32, py + H / 2 + 1.5], 2.6, "R.C.L")); }
+        const dia = (j.branch.match(/\d+mm %%c/) || ["90mm %%c"])[0];
+        rows.forEach(([y, lab], ri) => {
+          const X = k => px + 10 + k * (W - 20) / 100, up = ri === 0 ? 1 : -1, yl = v => y + up * v;
+          out.push(E.rect("JD-DETAIL", px + 26, yl(19) - 2.8, px + 42, yl(19) + 2.8), E.text("JD-DETAIL", [px + 27.5, yl(19) - 1.1], 2.3, lab));
+          out.push(E.pline(j.existing !== false ? "PIPE-EXISTING" : "JD-DETAIL", [[X(0), y], [X(15), y]], false, .4), E.pline("JD-DETAIL", [[X(18), y], [X(100), y]], false, .45));
+          out.push(E.ins("JD-DETAIL", "REDUCER", [X(16.5), y], KS), E.ins("JD-DETAIL", "STUB_FLANGE", [X(24), y], KS), E.ins("JD-DETAIL", "SECTION_VALVE", [X(30), y], KS), E.ins("JD-DETAIL", "STUB_FLANGE", [X(36), y], KS, 180),
+            E.ins("JD-DETAIL", "STUB_FLANGE", [X(56), y], KS), E.ins("JD-DETAIL", "FLOW_METER", [X(64), y], KS), E.ins("JD-DETAIL", "PE_FLANGE_ADAPTOR", [X(73), y], KS));
+          const lt = (k, sx, s, v) => callout(out, "JD-DETAIL", s, [X(sx), yl(v)], [X(k), yl(2.4)]);
+          const lb = (k, sx, s, v) => callout(out, "JD-DETAIL", s, [X(sx), yl(-v)], [X(k), yl(-2.4)]);
+          lt(6, 0, j.main.replace(/(\w+) PIPE$/, "EXISTING\\P$1 PIPE"), ri === 0 ? 9 : 9);
+          lt(16.5, 19, j.reducer || "REDUCER", 13); lt(30, 31, j.valve, 9); lt(45, 46, j.branch, 9); lt(64, 62, "FLOW METER", 13); lt(88, 84, j.branch, 9);
+          lb(24, 20, j.flange, 9); lb(73, 66, dia + " FLANGE ADAPTOR", 9);
+        });
+      } else if (t === "CROSSING") {
+        const cr = PL.cross.find(c => String(c.jd).replace(/\s/g, "") === j.jd.replace(/\s/g, "")) || PL.cross.find(c => Math.abs(c.ch - j.ch) < 1);
+        const ya = py + 40, yb = py + 72;
+        out.push(E.line("ROAD-EDGE", [px + 6, ya], [px + W - 6, ya]), E.line("ROAD-EDGE", [px + 6, yb], [px + W - 6, yb]), E.pline("CENTRE-LINE", [[px + 6, (ya + yb) / 2], [px + W - 6, (ya + yb) / 2]]));
+        out.push(E.pline("JD-DETAIL", [[px + 6, ya - 8], [px + W - 6, ya - 8]], false, .45), E.pline("JD-DETAIL", [[cx, ya - 8], [cx, yb + 14]], false, .35), E.rect("ROAD-CROSSING", cx - 2.2, ya - 2, cx + 2.2, yb + 2));
+        BALL(out, [cx, ya - 8]);
+        callout(out, "JD-DETAIL", j.main, [px + 6, ya - 15], [px + 20, ya - 8.3]);
+        callout(out, "JD-DETAIL", "ROAD CROSSING" + (cr && cr.sleeve ? "\\P" + cr.sleeve.toUpperCase() : ""), [cx + 12, (ya + yb) / 2 + 4], [cx + 2.3, (ya + yb) / 2 + 2]);
+        callout(out, "JD-DETAIL", j.branch, [cx + 12, yb + 12], [cx + .3, yb + 9]);
+        if (cr) out.push(E.text("JD-DETAIL", [cx + 12, (ya + yb) / 2 - 6], 1.8, `ROAD LENGTH ${cr.roadLen.toFixed(2)}m @ ${Math.round(cr.angle)}%%d`), E.text("JD-DETAIL", [px + 8, ya + 2], 1.7, `PIPE ${cr.edgeDist.toFixed(2)}m FROM ROAD EDGE`));
+        out.push(E.text("JD-DETAIL", [px + W - 30, yb + 2], 1.8, "ROAD"));
+      } else {
+        const my = py + H - 26, endOnly = t === "TEE_END";
+        out.push(E.pline(j.existing ? "PIPE-EXISTING" : "JD-DETAIL", [[px + 6, my], [px + W - 6, my]], false, .45));
+        BALL(out, [cx - 10, my]); BALL(out, [cx + 10, my]);
+        callout(out, "JD-DETAIL", (j.existing ? j.main.replace("PIPE", "EXISTING\\PHDPE PIPE") : j.main), [px + 6, my + 9], [px + 20, my + .3]);
+        callout(out, "JD-DETAIL", (j.existing ? j.main.replace("PIPE", "EXISTING\\PHDPE PIPE") : j.main), [px + W - 6, my + 9], [px + W - 20, my + .3], 1.9, true);
+        callout(out, "JD-DETAIL", j.tee, [cx - 8, my + 15], [cx, my + .3]);
+        if (endOnly) {
+          const yb = py + 16;
+          out.push(E.pline("JD-DETAIL", [[cx, my], [cx, yb]], false, .35), E.ins("JD-DETAIL", "STUB_FLANGE", [cx, yb], KS, 270), E.line("JD-DETAIL", [cx - 2.2, yb - 1.2], [cx + 2.2, yb - 1.2]));
+          BALL(out, [cx, my - 12]); BALL(out, [cx, yb + 6]);
+          callout(out, "JD-DETAIL", j.branch, [cx - 8, my - 30], [cx - .4, my - 28], 2.1, true);
+          callout(out, "JD-DETAIL", j.flange, [cx + 8, yb - 1], [cx + 2.8, yb]);
+        } else vChain(out, cx, my, py + 12, j, true);
+      }
+      const note = [isFinite(j.ch) ? "CH " + chs(j.ch) : "", j.note].filter(Boolean).join("  ");
+      if (note) out.push(E.text("JD-DETAIL", [px + 4, py + 3.5], 1.7, note.toUpperCase()));
+    }
+    const jdNum = j => { const m = /(\d+)/.exec(j.jd); return m ? +m[1] : 1e9; };
+    const JDS = PL.junctions.slice().sort((a, b) => jdNum(a) - jdNum(b) || String(a.jd).localeCompare(String(b.jd)));
+    const pages = []; let cur = [], slotN = 0;
+    JDS.forEach(j => { const w = j.template === "FLOWMETER" ? 2 : 1; if (slotN < 3 && slotN + w > 3) slotN = 3; if (slotN + w > 6) { pages.push(cur); cur = []; slotN = 0; } cur.push([j, slotN, w]); slotN += w; });
+    if (cur.length) pages.push(cur);
+    pages.forEach((pgItems, pi) => {
+      const [ox, oy] = origin(), pg = sheets.length + 1, out = frame(ox, oy, (PRJ.road_name ? PRJ.road_name.toUpperCase() + " " : "") + "JUNCTION DETAIL", `${PFX}-JD${String(pi + 1).padStart(2, "0")}`, pg);
+      const W = 123.3, H = 120;
+      pgItems.forEach(([j, slot, w]) => {
+        const px = ox + 30 + (slot % 3) * W, py = oy + 40 + (slot < 3 ? H : 0);
+        out.push(E.rect("JD-DETAIL", px, py, px + W * w, py + H));
+        jdPanel(out, px, py, W * w, H, j);
+      });
+      out.push(E.text("NOTES", [ox + 33, oy + 37.5], 1.6, "JUNCTION DETAILS - NOT TO SCALE"));
+      sheets.push({ code: "JD" + String(pi + 1).padStart(2, "0"), E: out, ox, oy });
+    });
+
+    /* ---------------- culvert crossing details (CC, side elevation, not to scale) */
+    PL.culv.filter(c => c.detail).forEach(cv => {
+      const [ox, oy] = origin(), pg = sheets.length + 1, P = (x, y) => [ox + x, oy + y], out = frame(ox, oy, `CULVERT CROSSING ${String(cv.n).padStart(2, "0")} DETAIL`, `${PFX}-CC${String(cv.n).padStart(2, "0")}`, pg);
+      const L = "CULVERT-DETAIL", sg = PL.segs.find(x => x.a <= cv.a + .01 && x.b >= cv.a - .01) || PL.segs[0] || { dia: 110, mat: "PE" };
+      const pe = cv.pe || sg.dia || 110, mat = cv.pe ? "PE" : (sg.mat || "PE"), di = cv.di_set ? cv.di : (mat === "DI" ? pe : cv.di), joint = mat === "DI" ? "FLANGED JOINT" : "STUB FLANGE";
+      // road level + hatch
+      [[50, 118], [318, 388]].forEach(([a, b]) => { out.push(E.line("STRUCTURE", P(a, 232), P(b, 232))); for (let x = a + 2; x < b - 2; x += 3) out.push(E.line("STRUCTURE", P(x, 232), P(x - 2, 229.5))); });
+      callout(out, L, "ROAD LEVEL", P(52, 238), P(62, 232.3)); callout(out, L, "ROAD LEVEL", P(386, 238), P(372, 232.3), 1.9, true);
+      // culvert: parapets, rails, columns, opening, ground
+      out.push(E.rect("STRUCTURE", ox + 150, oy + 236, ox + 172, oy + 258), E.rect("STRUCTURE", ox + 270, oy + 236, ox + 292, oy + 258));
+      [242, 250].forEach(y => out.push(E.line("STRUCTURE", P(172, y), P(270, y))));
+      [196, 221, 246].forEach(x => out.push(E.rect("STRUCTURE", ox + x - 2, oy + 236, ox + x + 2, oy + 252)));
+      out.push(E.line("STRUCTURE", P(118, 232), P(150, 236)), E.line("STRUCTURE", P(292, 236), P(318, 232)), E.line("STRUCTURE", P(140, 222), P(300, 222)));
+      out.push(E.rect("STRUCTURE", ox + 158, oy + 150, ox + 168, oy + 222), E.rect("STRUCTURE", ox + 274, oy + 150, ox + 284, oy + 222), E.rect("STRUCTURE", ox + 196, oy + 160, ox + 246, oy + 212));
+      out.push(E.line("STRUCTURE", P(120, 150), P(158, 150)), E.line("STRUCTURE", P(168, 150), P(274, 150)), E.line("STRUCTURE", P(284, 150), P(330, 128)), E.line("STRUCTURE", P(60, 170), P(120, 150)));
+      callout(out, L, "CONCRETE\\PCOLUMN", P(150, 136), P(160, 150)); callout(out, L, "CONCRETE\\PCOLUMN", P(300, 160), P(284, 168));
+      // pipe path
+      const pth = [[48, 172], [98, 172], [140, 228], [302, 228], [344, 172], [392, 172]].map(q => P(...q));
+      out.push(E.pline("PIPE-BRANCH", pth.slice(0, 2), false, .9), E.pline("PIPE-BRANCH", pth.slice(4), false, .9), E.pline(L, pth.slice(1, 5), false, 1.2));
+      const flange = (q, a) => { const c = Math.cos(a), s = Math.sin(a); out.push(E.line(L, [q[0] - s * 1.8, q[1] + c * 1.8], [q[0] + s * 1.8, q[1] - c * 1.8])); };
+      const up = Math.atan2(56, 42), dn = Math.atan2(-56, 42);
+      [[98, 172, 0], [344, 172, 0]].forEach(([x, y]) => out.push(E.ins(L, "STUB_FLANGE", P(x, y), 1)));
+      [[112, 190.7, up], [126, 209.3, up], [180, 228, 0], [230, 228, 0], [316, 209.3, dn], [330, 190.7, dn]].forEach(([x, y, a]) => flange(P(x, y), a));
+      [[100, 174.7], [140, 228], [302, 228], [342, 174.7]].forEach(([x, y]) => out.push(E.circ(L, P(x, y), 1.2)));
+      const dil = (k, def) => cv[k] ? `${di}mm %%c ${cv[k]}mm\\PLONG DI D/F PIPE` : def;
+      callout(out, L, `${pe}mm %%c\\P${mat} PIPE`, P(50, 160), P(70, 171.6));
+      callout(out, L, `${pe}mm %%c ${joint}`, P(84, 152), P(98, 170.4));
+      callout(out, L, `${di}mm %%c 22 1/2%%d DI\\PD/F BEND`, P(104, 165), P(100.5, 173.5));
+      callout(out, L, dil("slope_len", `${di}mm %%c DI D/F PIPE`), P(60, 205), P(119, 199.5));
+      callout(out, L, `${di}mm %%c 22 1/2%%d DI\\PD/F BEND`, P(102, 246), P(139.5, 229.2));
+      callout(out, L, dil("top_len", `${di}mm %%c DI D/F PIPE`), P(200, 270), P(205, 228.6));
+      if (cv.airvalve) { out.push(E.ins(L, "AIR_VALVE", P(282, 228), 1.4)); callout(out, L, "AIR VALVE", P(300, 266), P(282.5, 236)); callout(out, L, `${di}x80mm DI AIR\\PVALVE TEE`, P(254, 216), P(281.5, 227.4), 1.9, true); }
+      callout(out, L, `${di}mm %%c 22 1/2%%d DI\\PD/F BEND`, P(334, 246), P(302.5, 229.2));
+      callout(out, L, dil("slope_len", `${di}mm %%c DI D/F PIPE`), P(352, 214), P(323, 200), 1.9);
+      callout(out, L, `${pe}mm %%c\\P${mat} PIPE`, P(394, 186), P(386, 172.4), 1.9, true);
+      if (cv.washout) {
+        out.push(E.pline("PIPE-BRANCH", [P(372, 172), P(372, 128)], false, .6), E.rect(L, ox + 368, oy + 140, ox + 376, oy + 148), E.ins(L, "WASHOUT_VALVE", P(372, 136), .9, 180));
+        callout(out, L, `${pe}x80mm WASHOUT TEE`, P(366, 196), P(372, 172.6), 1.9, true); callout(out, L, "WASHOUT VALVE", P(342, 126), P(368, 136));
+        callout(out, L, "90mm STUB FLANGE", P(358, 152), P(368, 147), 1.9, true);
+      }
+      out.push(E.text("TEXT-LABEL", P(200, 118), 3.2, `CULVERT CROSSING ${String(cv.n).padStart(2, "0")}`, 0, "TITLE_ITALIC"), E.text("TEXT-LABEL", P(216, 112), 3.0, cv.side === "LHS" ? "L.H.S" : "R.H.S", 0, "TITLE_ITALIC"),
+        E.text("TEXT-LABEL", P(176, 106), 2.0, `CH ${chs(cv.a)}${cv.b > cv.a + .01 ? " - " + chs(cv.b) : ""}   ${String(cv.label).replace(/\\P/g, " ")}`));
+      if (cv.washout) { // plan: washout branch to the transmission chamber (Athimale "DETAILS WASHOUT VALVE")
+        out.push(E.pline("PIPE-BRANCH", [P(80, 52), P(80, 92)], false, 1.4), E.pline("PIPE-BRANCH", [P(81, 72), P(140, 72)], false, .6), E.rect(L, ox + 104, oy + 68, ox + 112, oy + 76),
+          E.ins(L, "WASHOUT_VALVE", P(108, 72), .7), E.rect("STRUCTURE", ox + 140, oy + 58, ox + 168, oy + 86), E.rect("STRUCTURE", ox + 143, oy + 61, ox + 165, oy + 83), E.text(L, P(144.5, 73), 1.6, "TRANSMISSION"), E.text(L, P(147.5, 70.5), 1.6, "CHAMBER"));
+        callout(out, L, `${pe}mm ${mat} PIPE`, P(52, 96), P(79.6, 90)); callout(out, L, "WASHOUT\\PVALVE", P(100, 88), P(108, 76.4)); callout(out, L, "90 mm PE PIPE", P(88, 60), P(96, 71.6)); callout(out, L, "90 mm STUB FLANGE", P(100, 54), P(104, 71.6));
+        out.push(E.text("TEXT-LABEL", P(84, 44), 2.4, "PLAN - DETAILS WASHOUT VALVE"));
+      }
+      out.push(E.text("NOTES", P(240, 40), 1.6, "SIDE ELEVATION - NOT TO SCALE. DI LENGTHS AS PER DPR / SITE."));
+      sheets.push({ code: "CC" + String(cv.n).padStart(2, "0"), E: out, ox, oy });
     });
 
     /* tables */

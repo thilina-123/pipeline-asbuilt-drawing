@@ -98,3 +98,31 @@ Start PBS on your computer and start a service in it. In the GitHub version, pas
 `basemap/*.json` holds OpenStreetMap features for each project area: roads, buildings, water and land use. The data is © OpenStreetMap contributors (ODbL). The files are published with the app, so the map also shows inside Claude, where online tiles are blocked. After a road shapefile is loaded, the app draws the area that covers it under the road and pipe.
 
 To add a new area, add its bbox `[south, west, north, east]` to `basemap/requests.json` and push. The *Build OpenStreetMap base map data* GitHub Action downloads the data through the Overpass API and commits it.
+
+## Athimale symbols, crossings, junction details and measurement layers
+
+- **"E" type culvert**: a bracket on each road edge with the ends turned outward (Athimale legend). Other culvert types are drawn as lines across the road.
+  - Each culvert can get a **CC sheet**: a side elevation with DI D/F bends, an air valve tee, a washout tee and a washout chamber plan.
+- **Road crossing**: a sleeve box across the road with the crossing pipe. The app reports the road length crossed, the angle, the pipe-to-edge distance and the sleeve.
+- **Junction details (JD1, JD2 …)**: JD sheets with 6 panels per sheet, built from templates taken from the Athimale JD sheet:
+  - reducing tee + section valve;
+  - tee + section valve;
+  - tee + stub flange end;
+  - flow meter assembly, L.H.S / R.H.S;
+  - road crossing.
+  JD tags on fittings create a detail automatically. Every text can be edited in the *Junctions (JD)* tab.
+- **Map layers** (layer box, top right):
+  - road edge, road centre line, road engineering line;
+  - pipeline alignment;
+  - pipeline offset measurements (DPR ties);
+  - road crossings, culverts, JD;
+  - fittings, measurement labels.
+  The DXF has matching layers: CENTRE-LINE, ENG-LINE, ROAD-CROSSING, CULVERT, JD-DETAIL, CULVERT-DETAIL, TIE-MEASURE.
+- **Pipe offset tool**: shows the distance from the road edge, centre line and engineering line, the road width and the DPR value.
+- **Map controls**:
+  - full screen;
+  - zoom to the pipeline;
+  - zoom in and out, and typing an exact zoom level (up to 23);
+  - go to a chainage;
+  - status bar with coordinates, chainage and offsets.
+- **PDF preview** is drawn inside the page (pdf.js), so it works in any browser and inside Claude. It also has *Download PDF* and *Open in new tab*.

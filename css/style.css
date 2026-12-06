@@ -75,3 +75,17 @@ details.bm ol { padding-left: 18px; margin: 6px 0; }
 .osmlbl { background: transparent; border: 0; box-shadow: none; color: #444; font-size: 11px; font-weight: 500; text-shadow: 0 0 3px #fff, 0 0 3px #fff; padding: 0; }
 .osmlbl::before { display: none; }
 .osmlbl.place { font-size: 13px; font-weight: 700; color: #222; }
+.jdtag { background: #fff; border: 1.5px solid #111; font: 600 11px Arial, sans-serif; text-align: center; line-height: 15px; }
+table.mt { border-collapse: collapse; margin: 6px 0; font-size: 12px; } table.mt td { padding: 2px 8px 2px 0; border-bottom: 1px solid #eee; }
+.mapctl { position: absolute; right: 10px; bottom: 26px; z-index: 900; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; background: #fffffff0; padding: 4px 6px; border-radius: 6px; box-shadow: 0 1px 4px #0003; font-size: 12px; }
+.mapctl button { font: inherit; padding: 3px 8px; border: 1px solid #c9d2df; border-radius: 5px; background: #fff; cursor: pointer; }
+.mapctl input { width: 64px; font: inherit; padding: 2px 4px; }
+.mapstat { position: absolute; left: 10px; bottom: 6px; z-index: 900; background: #ffffffe6; padding: 2px 8px; border-radius: 4px; font: 11px/1.5 monospace; color: #223; pointer-events: none; }
+#mapwrap.maxi { position: fixed; inset: 0; z-index: 5000; background: #fff; }
+#mapwrap:fullscreen { background: #fff; }
+.modal-in.pdfv { width: 96vw; height: 94vh; display: flex; flex-direction: column; padding: 8px; gap: 8px; }
+.pdfbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pdfbar > b { margin-right: 6px; } .pdfbar #pvInfo { flex: 1; }
+.pvpages { flex: 1; overflow: auto; background: #525659; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pvpages canvas { background: #fff; box-shadow: 0 2px 8px #0006; max-width: none; }
+.pvpages .pvmsg { color: #fff; }
