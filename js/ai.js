@@ -50,6 +50,7 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
   /* ---------------------------------------------------------------- PDF -> page images */
   PD.pdfToImages = async function (file, onProgress, maxW = 1100) {
     if (!window.pdfjsLib) throw new Error("PDF library not loaded");
+    // the worker script is also loaded as a normal script (window.pdfjsWorker), so pdf.js can run without a Worker
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
     const out = [];
@@ -61,7 +62,8 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
       const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
       const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: v }).promise;
-      out.push(c.toDataURL("image/jpeg", 0.72).split(",")[1]);
+      const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.75));
+      out.push({ b64: c.toDataURL("image/jpeg", 0.72).split(",")[1], blob });
       page.cleanup();
       onProgress && onProgress(i, pdf.numPages);
     }
@@ -71,9 +73,9 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
   /* ---------------------------------------------------------------- Claude call */
   async function callClaude({ apiKey, model, images, firstPage, signal }) {
     const content = [];
-    images.forEach((b64, i) => {
+    images.forEach((im, i) => {
       content.push({ type: "text", text: `PDF page ${firstPage + i}:` });
-      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } });
+      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: im.b64 } });
     });
     content.push({ type: "text", text: `These are pages ${firstPage}-${firstPage + images.length - 1} of a DPR file. Read every DPR and call record_dprs.` });
     const body = { model, max_tokens: 8000, system: SYSTEM, tools: [TOOL], tool_choice: { type: "tool", name: "record_dprs" }, messages: [{ role: "user", content }] };
@@ -97,8 +99,36 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
     throw new Error("API busy - please try again later");
   }
 
+
+  /* ---------------------------------------------------------------- Claude account backend (page hosted on claude.ai) */
+  const JSON_SHAPE = `Reply with ONLY one JSON object, no other text, in this shape:
+{"header":{"road_name":"","contract_no":"","contractor":"","client":""},
+ "dprs":[{"page_numbers":[1,2],"dpr_no":"","date":"","side":"RHS","chainage_from":"0+110.10","chainage_to":"0+121.95",
+   "pipes":[{"dia_mm":250,"material":"DI","pipe_class":"","length_m":11.5}],
+   "fittings":[{"chainage":"0+117.95","type":"BEND","label":"250mm Ø DI 45° BEND"}],
+   "ties":[{"chainage":"0+121.95","distance_m":4.2,"reference":"EDGE"}],
+   "culvert":null,"is_branch":false,"parent_chainage":"","branch_length_m":0,
+   "work_summary":"","notes":"","confidence":"high"}]}`;
+  async function callClaudeAccount({ sample, tier, images, firstPage, signal }) {
+    const prompt = SYSTEM + "\n\n" + `The ${images.length} attached images are PDF pages ${firstPage}-${firstPage + images.length - 1} of a DPR file, in order (image 1 = page ${firstPage}). Read every DPR in them.\n\n` + JSON_SHAPE;
+    try {
+      return await sample.json(prompt, { images: images.map(im => im.blob), modelTier: tier, signal, cache: false });
+    } catch (e) {
+      const m = { not_granted: "Claude access was not allowed for this page", rate_limited: "Your Claude usage limit was reached - try again later", sampling_disabled: "Claude is not available for this account",
+        images_unavailable: "This view cannot send images to Claude", invalid_json: "Claude's answer could not be read", upstream_error: "Connection problem" };
+      const err = new Error(m[e.code] || e.message || String(e.code)); err.code = e.code; if (e.code === "cancelled") err.name = "AbortError"; throw err;
+    }
+  }
+
   /* ---------------------------------------------------------------- read whole PDF */
-  PD.readDPRs = async function ({ file, apiKey, model, pagesPerBatch = 8, parallel = 3, onStatus, signal }) {
+  PD.readDPRs = async function ({ file, apiKey, model, sample, tier = "default", pagesPerBatch = 8, parallel = 3, onStatus, signal }) {
+    if (sample) {
+      const lim = await sample.limits().catch(() => null);
+      const maxN = lim && lim.images ? lim.images.maxCount : 0;
+      if (!maxN) throw new Error("This view cannot send images to Claude");
+      pagesPerBatch = Math.max(2, Math.min(pagesPerBatch, maxN - (maxN % 2)));
+      parallel = 2;
+    }
     onStatus({ phase: "render", done: 0, total: 0 });
     const imgs = await PD.pdfToImages(file, (i, n) => onStatus({ phase: "render", done: i, total: n }));
     const batches = [];
@@ -109,8 +139,12 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
       while (next < batches.length) {
         if (signal && signal.aborted) return;
         const k = next++; const b = batches[k];
-        try { results[k] = await callClaude({ apiKey, model, images: b.images, firstPage: b.first, signal }); }
-        catch (e) { if (e.name === "AbortError") return; errors.push(`pages ${b.first}-${b.first + b.images.length - 1}: ${e.message}`); results[k] = { dprs: [] }; }
+        try { results[k] = sample ? await callClaudeAccount({ sample, tier, images: b.images, firstPage: b.first, signal }) : await callClaude({ apiKey, model, images: b.images, firstPage: b.first, signal }); }
+        catch (e) {
+          if (e.name === "AbortError") return;
+          errors.push(`pages ${b.first}-${b.first + b.images.length - 1}: ${e.message}`); results[k] = { dprs: [] };
+          if (["not_granted", "sampling_disabled", "rate_limited", "images_unavailable"].includes(e.code)) { next = batches.length; }
+        }
         done++; onStatus({ phase: "read", done, total: batches.length, errors });
       }
     }

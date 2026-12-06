@@ -186,9 +186,10 @@
   /* quick DPR entry */
   $("addDpr").addEventListener("click", () => {
     const from = fc($("q_from").value); let to = fc($("q_to").value); const len = parseFloat($("q_len").value);
-    if (!isFinite(from)) return alert("Enter the From chainage.");
+    if (!isFinite(from)) { $("q_from").focus(); $("q_from").style.borderColor = "#b42318"; return; }
     if (!isFinite(to) && isFinite(len)) to = from + len;
-    if (!isFinite(to)) return alert("Enter the To chainage or the pipe length.");
+    if (!isFinite(to)) { $("q_to").focus(); $("q_to").style.borderColor = "#b42318"; return; }
+    $("q_from").style.borderColor = $("q_to").style.borderColor = "";
     const a = Math.min(from, to), b = Math.max(from, to);
     const dia = +$("q_dia").value || 0, mat = $("q_mat").value, suf = $("q_sdr").value.trim().replace(/\s/g, "");
     addSegment(a, b, dia, mat, suf);
@@ -228,8 +229,13 @@
   let dprFile = null, aiAbort = null;
   try { const k = localStorage.getItem("pd_api_key"); if (k) { $("apiKey").value = k; $("rememberKey").checked = true; } const m = localStorage.getItem("pd_model"); if (m) $("aiModel").value = m; } catch (e) { /* storage blocked */ }
   function setDpr(f) { if (!f) return; dprFile = f; $("dprFileInfo").textContent = `${f.name} – ${(f.size / 1048576).toFixed(1)} MB`; refreshAiBtn(); }
+  let CL = { sample: null, downloads: null };
+  if (window.claude && typeof window.claude.use === "function") {
+    window.claude.use("sample").then(fn => { if (fn) { CL.sample = fn; $("claudeMode").hidden = false; ["apiBox", "rememberBox", "apiNote"].forEach(id => $(id).hidden = true); refreshAiBtn(); } }).catch(() => {});
+    window.claude.use("downloads").then(d => { CL.downloads = d; }).catch(() => {});
+  }
   function refreshAiBtn() {
-    const hasKey = !!$("apiKey").value.trim();
+    const hasKey = !!CL.sample || !!$("apiKey").value.trim();
     $("readDpr").disabled = !(dprFile && hasKey);
     $("aiStatus").innerHTML = !dprFile ? "" : !hasKey ? '<div class="warn">Enter your Anthropic API key to enable “Read DPR with AI” · AI බොත්තම සක්‍රිය වීමට API Key එක ඇතුළත් කරන්න</div>' : (S.layers.length && !S.start ? '<div class="warn">Tip: set the start point on the map (step 2) before reading</div>' : "");
   }
@@ -241,12 +247,12 @@
   $("apiKey").addEventListener("input", refreshAiBtn);
   $("stopDpr").addEventListener("click", () => { if (aiAbort) aiAbort.abort(); });
   $("readDpr").addEventListener("click", async () => {
-    const apiKey = $("apiKey").value.trim(), model = $("aiModel").value;
-    try { if ($("rememberKey").checked) { localStorage.setItem("pd_api_key", apiKey); localStorage.setItem("pd_model", model); } else localStorage.removeItem("pd_api_key"); } catch (e) { /* ignore */ }
+    const apiKey = $("apiKey").value.trim(), model = $("aiModel").value, tier = $("aiTier").value;
+    if (!CL.sample) try { if ($("rememberKey").checked) { localStorage.setItem("pd_api_key", apiKey); localStorage.setItem("pd_model", model); } else localStorage.removeItem("pd_api_key"); } catch (e) { /* ignore */ }
     aiAbort = new AbortController(); $("readDpr").disabled = true; $("stopDpr").disabled = false; $("aiProg").hidden = false;
     const bar = $("aiBar"), st = $("aiStatus");
     try {
-      const read = await PD.readDPRs({ file: dprFile, apiKey, model, signal: aiAbort.signal, onStatus: s => {
+      const read = await PD.readDPRs({ file: dprFile, apiKey, model, sample: CL.sample, tier, signal: aiAbort.signal, onStatus: s => {
         if (s.phase === "render") { bar.style.width = (s.total ? 30 * s.done / s.total : 0) + "%"; st.textContent = `Preparing pages ${s.done}/${s.total || "…"}`; }
         else { bar.style.width = (30 + 70 * s.done / s.total) + "%"; st.innerHTML = `AI reading: ${s.done}/${s.total} batches` + (s.errors.length ? `<div class="warn">${s.errors.map(esc).join("<br>")}</div>` : ""); }
       } });
@@ -327,9 +333,21 @@
 
   /* ------------------------------------------------------------ export */
   const fname = () => (S.data.project.road_name || S.data.project.zone || "Pipeline").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "_") + "_AsBuilt";
-  function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
-  $("dlDxf").addEventListener("click", () => { const s = PD.exportDXF(S.drawing); download(new Blob([s], { type: "application/dxf" }), fname() + ".dxf"); });
-  $("dlPdf").addEventListener("click", () => { setStatus("Building PDF…"); setTimeout(() => { const d = PD.exportPDF(S.drawing); d.save(fname() + ".pdf"); build(); }, 30); });
+  async function download(blob, name) {
+    if (CL.downloads) {
+      try { await CL.downloads.save({ filename: name, data: blob }); }
+      catch (e) { if (e.code !== "declined") setStatus("Download failed: " + esc(e.message || e.code)); }
+      return;
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  $("dlDxf").addEventListener("click", async () => {
+    const s = PD.exportDXF(S.drawing);
+    if (CL.downloads && window.JSZip && JSZip.prototype && JSZip.prototype.file) {   // Claude only allows common file types: DXF goes inside a zip
+      const z = new JSZip(); z.file(fname() + ".dxf", s); download(await z.generateAsync({ type: "blob", compression: "DEFLATE" }), fname() + "_DXF.zip");
+    } else download(new Blob([s], { type: "application/dxf" }), fname() + ".dxf");
+  });
+  $("dlPdf").addEventListener("click", () => { setStatus("Building PDF…"); setTimeout(() => { const d = PD.exportPDF(S.drawing); download(d.output("blob"), fname() + ".pdf"); build(); }, 30); });
   $("pvPdf").addEventListener("click", () => { const d = PD.exportPDF(S.drawing); $("pdfFrame").src = d.output("bloburl"); $("pdfModal").hidden = false; });
   $("closePdf").addEventListener("click", () => { $("pdfModal").hidden = true; $("pdfFrame").src = "about:blank"; });
   $("exportJson").addEventListener("click", () => download(new Blob([JSON.stringify(S.data, null, 1)], { type: "application/json" }), fname() + "_project.json"));
@@ -342,7 +360,7 @@
       renderAll();
       if (S.layers.length) { S.start = null; if (S.data.alignment.start_point) restoreStart(S.data.alignment.start_point); else if (S.data.alignment.start) autoStartFromEnd(S.data.alignment.start); }
       update();
-    } catch (err) { alert("Could not read JSON: " + err.message); }
+    } catch (err) { setStatus("Could not read JSON: " + esc(err.message)); }
     e.target.value = "";
   });
 

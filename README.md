@@ -6,7 +6,9 @@ AutoCAD-style **water-supply pipeline As-Built drawing** (DXF + PDF), in the NWS
 
 Everything runs in the browser – no server, no installation. Your files never leave your computer.
 
-**Live app:** https://thilina-123.github.io/pipeline-asbuilt-drawing/
+**Live app:** https://thilina-123.github.io/pipeline-asbuilt-drawing/ (DPR reading with your own Anthropic API key)
+
+**Inside Claude:** the same app also runs as a Claude artifact; there the DPRs are read with the viewer's own Claude account, so no API key is needed (DXF is downloaded inside a .zip there).
 
 ## How to use – භාවිත කරන ආකාරය
 

@@ -56,20 +56,22 @@
           <b>Choose or drop the DPR PDF</b><br><small>Scanned / handwritten DPR forms. The AI reads every page.</small>
         </label>
         <div id="dprFileInfo" class="info muted"></div>
-        <div class="grid2">
+        <div id="claudeMode" class="ok" hidden>✔ Running inside Claude – the DPRs are read with <b>your Claude account</b>. No API key needed.
+          <label>Accuracy<select id="aiTier"><option value="default">Standard (recommended)</option><option value="complex">Most accurate (uses more of your Claude usage)</option></select></label></div>
+        <div class="grid2" id="apiBox">
           <label>Anthropic API key<input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off"></label>
           <label>AI model
             <select id="aiModel"><option value="claude-sonnet-5-5">Claude Sonnet 5.5 (recommended)</option><option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest)</option></select>
           </label>
         </div>
-        <label class="chk"><input type="checkbox" id="rememberKey"> Remember the key in this browser</label>
+        <label class="chk" id="rememberBox"><input type="checkbox" id="rememberKey"> Remember the key in this browser</label>
         <div class="grid2">
           <button class="btn" id="readDpr" disabled>Read DPR with AI &amp; draw</button>
           <button class="btn ghost" id="stopDpr" disabled>Stop</button>
         </div>
         <div class="progress" id="aiProg" hidden><div id="aiBar"></div></div>
         <div id="aiStatus" class="info"></div>
-        <p class="muted small">The key is sent only to api.anthropic.com from your browser (never to this website). Reading costs API credit: roughly one request per 8 pages. Get a key at console.anthropic.com.</p>
+        <p class="muted small" id="apiNote">The key is sent only to api.anthropic.com from your browser (never to this website). Reading costs API credit: roughly one request per 8 pages. Get a key at console.anthropic.com.</p>
       </div>
     </section>
     <!-- STEP 3b -->
@@ -127,6 +129,7 @@
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.9.0/dist/proj4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"></script>
 <script src="js/lib.js"></script>
 <script src="js/sheets.js"></script>
 <script src="js/ai.js"></script>
