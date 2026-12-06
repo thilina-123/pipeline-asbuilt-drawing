@@ -1,0 +1,52 @@
+# Pipeline As-Built Drawing System
+
+Web application that turns a **road shapefile** + **DPR (Daily Progress Report) measurements** into an
+AutoCAD-style **water-supply pipeline As-Built drawing** (DXF + PDF), in the NWSDB / Greater Monaragala WSP
+"Athimale Zone" drawing standard.
+
+Everything runs in the browser – no server, no installation. Your files never leave your computer.
+
+**Live app:** https://thilina-123.github.io/pipeline-asbuilt-drawing/
+
+## How to use – භාවිත කරන ආකාරය
+
+1. **Upload Road Shapefile** – choose a `.zip`, or the `.shp` + `.prj` files. The road lines are shown on the map
+   (street map or satellite). Two road-edge lines (e.g. LEFT / RITE) or one centre line; WGS84 or projected.
+   *Shapefile එක Upload කරන්න – මාර්ගය සිතියම මත පෙන්වයි.*
+2. **Select Starting Point** – press *Click on map to set the start point* and click on the road where the
+   pipeline starts (e.g. the gate valve). The point snaps to the nearest road line. Enter the DPR chainage of that
+   point, choose the pipe side (Auto = outside the road, or R.H.S / L.H.S) and reverse the direction if needed.
+   *Pipeline ආරම්භ වන ස්ථානය Map එක මත Click කරන්න.*
+3. **Enter DPR Measurements** – *Quick DPR*: from / to chainage (or pipe length), pipe diameter, material, SDR,
+   tie distances (from road edge or road centre) and fittings (`chainage, type, label`). The tables (Pipes,
+   Fittings, Ties, Culverts, DPR list, Title block) can be edited directly. Ties can be pasted as CSV.
+   *DPR මිනුම් ඇතුළත් කරන්න.*
+4. **Drawing & Export** – the pipeline is drawn live along the road alignment at the measured offset, with
+   the Athimale legend symbols. Download **DXF** (opens in AutoCAD; for DWG use *Save As → DWG*) and **PDF**.
+   *DXF සහ PDF Download කරන්න.*
+
+Save / load the whole job with **Save project JSON / Import project JSON**. The JSON format is the same as the
+`project.json` produced by the *pipeline-asbuilt-drawing* Claude skill (which reads handwritten DPR scans), so a
+DPR set read by Claude can be imported directly.
+
+## Drawing output
+- Key plan (KP01): title, north arrow, whole network, chainages, fittings, JD tags, legend, notes.
+- Plan sheets (PLnn, A3, 1:1000 or smaller to fit): road edges, pipe polyline with width (narrower than the road),
+  symbols, fanned-out labels, north arrow rotated to true north, legend, key-plan inset, chainage strip, match lines.
+- Fittings schedule (SC) and DPR register (DR).
+- DXF R12 with layers (`ROAD-EDGE`, `PIPE-<dia>-<material>[-SDR]`, `FITTINGS`, `TEXT-*`, `TIE-MEASURE`, …) and
+  blocks (`WASHOUT_VALVE`, `AIR_VALVE`, `SECTION_VALVE`, `REDUCER`, `PE_FLANGE_ADAPTOR`, `FLOW_METER`, `JD_TAG`,
+  `NORTH_ARROW`, …). Model space holds the real-coordinate drawing (UTM metres) with the sheets laid out beside it.
+
+## Pipe position
+pipe point = road line at (start + chainage − start chainage) + offset to the pipe side.
+Offset = tie distance from the road edge, or (distance from centre − half road width measured between the two
+edge lines). Between ties the offset is interpolated.
+
+## Run locally
+Open `index.html` in a browser (internet needed only for the map tiles and the libraries from jsDelivr:
+Leaflet, JSZip, proj4, jsPDF).
+
+## Files
+`index.html`, `css/style.css`, `js/lib.js` (shapefile, projection, geometry, symbols, DXF writer, PDF renderer),
+`js/sheets.js` (pipeline engine + sheet layout), `js/app.js` (user interface).
