@@ -681,6 +681,35 @@
   $("bmCrs").addEventListener("change", () => { if (S.baseFiles) loadBase(S.baseFiles); });
   $("bmOp").addEventListener("input", () => { if (bmLayer) bmLayer.setOpacity(+$("bmOp").value); });
   $("bmRemove").addEventListener("click", () => { showBaseMap(null); S.baseFiles = null; PD.saveBaseMap(null); });
+  /* tile server (Portable Basemap Server / ArcGIS MapServer / XYZ) – works in the GitHub version; Claude pages block it */
+  let tsLayer = null;
+  const inClaude = () => !!(window.claude && window.claude.use);
+  function tileTemplate(u) {
+    u = u.trim(); if (!u) return "";
+    if (/\{z\}/.test(u)) return u;
+    u = u.replace(/\/+$/, "").replace(/\?.*$/, "");
+    if (/\/MapServer$/i.test(u) || /\/ImageServer$/i.test(u)) return u + "/tile/{z}/{y}/{x}";
+    return u + "/{z}/{x}/{y}.png";
+  }
+  function connectTiles(u) {
+    if (tsLayer) { map.removeLayer(tsLayer); tsLayer = null; }
+    const t = tileTemplate(u); if (!t) return;
+    let ok = 0, bad = 0;
+    tsLayer = L.tileLayer(t, { maxZoom: 22, maxNativeZoom: 20, opacity: 1, attribution: "Tile server" }).addTo(map);
+    if (tsLayer.bringToBack) tsLayer.bringToBack();
+    $("tsOff").hidden = false;
+    $("tsInfo").innerHTML = `<div class="muted">Connecting to ${esc(t)} …</div>`;
+    tsLayer.on("tileload", () => { if (++ok === 1) { $("tsInfo").innerHTML = `<div class="ok">Tile server connected.</div>`; $("nobase").hidden = true; } });
+    tsLayer.on("tileerror", () => {
+      if (++bad === 4 && !ok) $("tsInfo").innerHTML = `<div class="warn">${inClaude()
+        ? "Inside Claude, the page is not allowed to load tiles from any server, even one on your own computer. Open the GitHub version of this app (thilina-123.github.io/pipeline-asbuilt-drawing) and connect PBS there. Or use an image file above."
+        : "No tiles received. Check that Portable Basemap Server is running, that the service is started, and that the URL is right (open it in a new tab – it should show the service page). If Chrome asks to allow access to devices on your local network, click Allow."}</div>`;
+    });
+    try { localStorage.setItem("pipeline-tile-url", u); } catch (e) { /* no storage */ }
+  }
+  $("tsOn").addEventListener("click", () => connectTiles($("tsUrl").value || $("tsUrl").placeholder));
+  $("tsOff").addEventListener("click", () => { if (tsLayer) map.removeLayer(tsLayer); tsLayer = null; $("tsOff").hidden = true; $("tsInfo").textContent = ""; try { localStorage.removeItem("pipeline-tile-url"); } catch (e) { /* */ } });
+  try { const u = localStorage.getItem("pipeline-tile-url"); if (u) { $("tsUrl").value = u; connectTiles(u); } } catch (e) { /* */ }
   PD.restoreBaseMap().then(rec => { if (rec && rec.blob) showBaseMap(rec, (rec.info || "") + " · restored from this browser"); });
 
   /* ------------------------------------------------------------ export */

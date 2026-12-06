@@ -88,3 +88,7 @@ Pages inside Claude cannot load online map tiles. Instead, load your own georefe
 The coordinate system is detected automatically. You can also choose it: Web Mercator, WGS84, UTM, SLD99 (EPSG:5235) or Kandawala (EPSG:5234). The image is re-projected in the browser and remembered in this browser.
 
 To make one in QGIS: add Google Satellite or ESRI imagery as XYZ Tiles. Then use *Project ▸ Import/Export ▸ Export Map to Image* with *Append georeference information* ticked. This gives a .png + .pgw.
+
+### Tile server (Portable Basemap Server)
+
+Start PBS on your computer and start a service in it. In the GitHub version, paste the service URL, for example `http://localhost:7080/PBS/rest/services/MyPBSService1/MapServer`, then click **Connect tile server**. ArcGIS MapServer URLs and XYZ templates (`…/{z}/{x}/{y}.png`) also work. Pages inside Claude block every tile server, including one on your own computer, so use an image file there instead.
