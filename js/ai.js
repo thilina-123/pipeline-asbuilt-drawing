@@ -9,7 +9,7 @@ Each DPR is normally 2 consecutive A4 pages: page 1 = form (Date, Road Name, Sid
 Rules:
 - Chainage is written k+mmm.mm (e.g. 0+110.45). When a value is struck out and rewritten, use the rewritten value. Report chainage_from as the LOWER and chainage_to as the HIGHER value.
 - Fittings: compute each fitting's chainage from the sketch: start at the nearest written chainage and add/subtract the pipe lengths written between joints. Types: GATE_VALVE, SECTION_VALVE, WASHOUT_VALVE (washout tee/valve, W/O), AIR_VALVE (A/V tee, air valve), REDUCER, FLANGE_ADAPTOR (F/A, flange adaptor), FLOW_METER, BEND (11.25/22.5/45/90 deg), COUPLING, TEE, STUB (PE stub / stub flange), END_CAP. Give a drawing label in capitals, e.g. "250mm Ø DI 22.5° BEND", "300mm Ø GATE VALVE".
-- Tie measurements: every arrow from the pipe to a reference line with a distance. reference = "EDGE" if the line is labelled road edge / R.Edge / white line / edge, "CENTRE" if labelled road centre/center. If the reference line is unlabelled use "EDGE" and say so in notes. Give the chainage of each tie (computed from the joint positions). Ties to trees, posts (T.P, E.P), km posts belong in the fitting label/notes, not in ties.
+- Tie measurements: every arrow from the pipe to a reference line with a distance. reference = "EDGE" if the line is labelled road edge / R.Edge / white line / edge, "CENTRE" if labelled road centre/center/C/L, "SHOULDER" if labelled shoulder edge / presentation line. If the reference line is unlabelled use "EDGE" and say so in notes. Give the chainage of each tie (computed from the joint positions). Ties to trees, posts (T.P, E.P), km posts belong in the fitting label/notes, not in ties.
 - Pipes: diameter in mm, material DI / HDPE / PVC / GI, class e.g. "SDR11", "SDR17", "PN16", and laid length in metres.
 - Branch DPRs (washout outlet, connection with its own chainage such as "W/O 0+000.00 - 0+006.50") : is_branch=true and parent_chainage = main-line chainage of the tee.
 - Culvert / road crossing: give from/to chainage and a label like "E3 TYPE CULVERT".
@@ -33,7 +33,7 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
               chainage_from: { type: "string" }, chainage_to: { type: "string" },
               pipes: { type: "array", items: { type: "object", properties: { dia_mm: { type: "number" }, material: { type: "string" }, pipe_class: { type: "string" }, length_m: { type: "number" } }, required: ["dia_mm", "material"] } },
               fittings: { type: "array", items: { type: "object", properties: { chainage: { type: "string" }, type: { type: "string" }, label: { type: "string" } }, required: ["chainage", "type"] } },
-              ties: { type: "array", items: { type: "object", properties: { chainage: { type: "string" }, distance_m: { type: "number" }, reference: { type: "string", enum: ["EDGE", "CENTRE"] } }, required: ["chainage", "distance_m", "reference"] } },
+              ties: { type: "array", items: { type: "object", properties: { chainage: { type: "string" }, distance_m: { type: "number" }, reference: { type: "string", enum: ["EDGE", "CENTRE", "SHOULDER"] } }, required: ["chainage", "distance_m", "reference"] } },
               culvert: { type: "object", properties: { from: { type: "string" }, to: { type: "string" }, label: { type: "string" } } },
               is_branch: { type: "boolean" }, parent_chainage: { type: "string" }, branch_length_m: { type: "number" },
               work_summary: { type: "string" }, notes: { type: "string" },
@@ -208,7 +208,7 @@ Call the tool record_dprs once with every DPR that appears in the images (a DPR 
         const ty = PD.fittingType(f.type); const lab = (f.label || PD.FITTING_TYPES[ty].name).toUpperCase().replace(/Ø/g, "%%c").replace(/°/g, "%%d");
         fits.push({ ch: chs(c), symbol: ty, label: lab, strip: lab.split("\\P")[0] });
       });
-      (d.ties || []).forEach(t => { const c = fc(t.chainage); if (isFinite(c) && isFinite(t.distance_m)) ties.push({ ch: +c.toFixed(3), dist: t.distance_m, ref: t.reference === "CENTRE" ? "C" : "E" }); });
+      (d.ties || []).forEach(t => { const c = fc(t.chainage); if (isFinite(c) && isFinite(t.distance_m)) ties.push({ ch: +c.toFixed(3), dist: t.distance_m, ref: t.reference === "CENTRE" ? "C" : t.reference === "SHOULDER" ? "S" : "E" }); });
       if (d.culvert && d.culvert.from) culv.push({ from: d.culvert.from, to: d.culvert.to || d.culvert.from, label: (d.culvert.label || "CULVERT CROSSING").toUpperCase() });
       reg.push({ dpr: d.dpr_no || "", date: d.date || "", side: d.side || "", from: chs(d._a), to: chs(d._b), work: d.work_summary || (d.pipes || []).map(p => `${p.dia_mm} ${p.material} ${p.length_m || ""}m`).join(", ") });
       if (d.confidence === "low") warn.push(`DPR ${d.dpr_no || "?"} ${chs(d._a)}-${chs(d._b)}: low confidence - check. ${d.notes || ""}`);

@@ -37,11 +37,19 @@ Save / load the whole job with **Save project JSON / Import project JSON**. The 
 `project.json` produced by the *pipeline-asbuilt-drawing* Claude skill (which reads handwritten DPR scans), so a
 DPR set read by Claude can be imported directly.
 
+## Editing and measuring (map toolbar)
+- **Select / move symbols** – drag a symbol along the pipe; click it to change chainage, type, label, rotation, JD tag, branch length, or delete it.
+- **Add symbol** – choose the type (gate / section / washout / air valve, reducer, flange adaptor, flow meter, tee, bend, coupling, stub, end cap…) and click on the pipe.
+- **Edit pipeline route** – drag the route handles; click to add a route point; right-click a handle to remove it.
+- **Measure** – distance, pipeline length between two points, road width, pipe offset from the road edge and from the centre line. *Add this label to the drawing* puts the measurement on the plan sheets, DXF and PDF.
+- DPR tie measurements (road edge / centre line / shoulder → pipe) are drawn as dimension lines on the plan sheets (can be switched off).
+
 ## Drawing output
 - Key plan (KP01): title, north arrow, whole network, chainages, fittings, JD tags, legend, notes.
 - Plan sheets (PLnn, A3, 1:1000 or smaller to fit): road edges, pipe polyline with width (narrower than the road),
   symbols, fanned-out labels, north arrow rotated to true north, legend, key-plan inset, chainage strip, match lines.
 - Fittings schedule (SC) and DPR register (DR).
+- PDF in A3, A1 or A0.
 - DXF R12 with layers (`ROAD-EDGE`, `PIPE-<dia>-<material>[-SDR]`, `FITTINGS`, `TEXT-*`, `TIE-MEASURE`, …) and
   blocks (`WASHOUT_VALVE`, `AIR_VALVE`, `SECTION_VALVE`, `REDUCER`, `PE_FLANGE_ADAPTOR`, `FLOW_METER`, `JD_TAG`,
   `NORTH_ARROW`, …). Model space holds the real-coordinate drawing (UTM metres) with the sheets laid out beside it.

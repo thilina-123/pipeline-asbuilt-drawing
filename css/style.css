@@ -46,3 +46,11 @@ table.ed td.x { width: 22px; } table.ed td.x button { border: 0; background: non
 @media (max-width: 900px) { main { flex-direction: column; } aside { width: 100%; height: 55%; } #mapwrap { height: 45%; } }
 .progress { height: 8px; background: #e6ebf2; border-radius: 4px; overflow: hidden; } .progress div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .ok { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.tools { position: absolute; top: 10px; left: 56px; right: 160px; z-index: 900; display: flex; flex-wrap: wrap; gap: 4px; }
+.tools button, .tools select { font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 6px; border: 1px solid #c9d2df; background: #fff; cursor: pointer; box-shadow: 0 1px 2px #0002; }
+.tools button.on { background: #10213f; color: #fff; border-color: #10213f; }
+.toolpanel { position: absolute; left: 12px; bottom: 28px; z-index: 900; width: min(420px, 90%); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px; box-shadow: 0 4px 14px #0003; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.btn.danger { background: #fff; color: #b42318; border-color: #b42318; }
+.handle { background: #fff; border: 2px solid #10213f; border-radius: 50%; }
+.notelbl { background: #fff7ed; border-color: #7c2d12; color: #7c2d12; font-size: 11px; }
+.nobase { position: absolute; right: 12px; bottom: 28px; z-index: 800; max-width: 320px; background: #fff8; padding: 4px 8px; font-size: 11px; color: #555; border-radius: 4px; }

@@ -24,12 +24,15 @@
     if (!segs.length) warn.push("No pipe segments entered.");
     const first = segs.length ? Math.min(...segs.map(s => s.a)) : cfg.startCh, end = segs.length ? Math.max(...segs.map(s => s.b)) : cfg.startCh;
     for (let i = 1; i < segs.length; i++) if (Math.abs(segs[i - 1].b - segs[i].a) > 0.01) warn.push(`Pipe segments not continuous: ${chs(segs[i - 1].b)} -> ${chs(segs[i].a)}`);
+    const raw = [];
     const ties = (D.ties || []).map(t => {
       const c = fc(t.ch), d = parseFloat(t.dist), ref = String(t.ref || "E").toUpperCase()[0];
       if (!isFinite(c) || !isFinite(d)) return null;
+      const sh = parseFloat(D.alignment?.shoulder_m) || 1.0;
       let o;
-      if (cfg.refIsEdge) { o = ref === "C" ? d - halfW(c) : d; }
-      else { o = ref === "C" ? d : halfW(c) + d; }
+      if (cfg.refIsEdge) { o = ref === "C" ? d - halfW(c) : ref === "S" ? d + sh : d; }
+      else { o = ref === "C" ? d : halfW(c) + (ref === "S" ? d + sh : d); }
+      raw.push({ c, d, ref });
       if (cfg.refIsEdge && o < 0.3) { warn.push(`Tie at ${chs(c)}: ${d} m from centre falls inside the road - clamped`); o = 0.3; }
       return [c, o];
     }).filter(Boolean).sort((x, y) => x[0] - y[0]);
@@ -51,12 +54,12 @@
       ties.forEach(([c]) => { if (c > c0 && c < c1) set.add(c); });
       return [...set].sort((a, b) => a - b).map(c => pipePt(c).p);
     };
-    const fits = (D.fittings || []).map(f => {
+    const fits = (D.fittings || []).map((f, idx) => {
       const ty = PD.fittingType(f.symbol || f.type), FT = PD.FITTING_TYPES[ty];
       const ch = fc(f.ch);
       if (!isFinite(ch)) return null;
       return { ch, type: ty, sym: FT.sym, rot: f.rotate !== undefined ? !!f.rotate : FT.rot, label: f.label || FT.name.toUpperCase(),
-        strip: f.strip || String(f.label || FT.name.toUpperCase()).split("\\P")[0], jd: f.jd || "", branch: parseFloat(f.branch_m) || 0 };
+        strip: f.strip || String(f.label || FT.name.toUpperCase()).split("\\P")[0], jd: f.jd || "", branch: parseFloat(f.branch_m) || 0, idx, rotation: f.rotation };
     }).filter(Boolean).sort((a, b) => a.ch - b.ch);
     fits.forEach(f => { if (f.ch < first - .01 || f.ch > end + .01) warn.push(`Fitting outside the pipe range: ${chs(f.ch)} ${f.strip}`); });
     const culv = (D.culverts || []).map(c => ({ a: fc(c.from), b: fc(c.to), label: c.label || "CULVERT CROSSING" })).filter(c => isFinite(c.a) && isFinite(c.b));
@@ -71,7 +74,11 @@
       if (rng.length && cur < end - .05) warn.push(`DPR coverage ends at ${chs(cur)}, pipe ends at ${chs(end)}`);
     }
     info.push(`Pipe ${chs(first)} - ${chs(end)} = ${(end - first).toFixed(2)} m; road line length ${R.L.toFixed(1)} m; ${fits.length} fittings; ${ties.length} tie measurements.`);
-    return { cfg, R, NRM, chD, halfW, segs, first, end, ties, off, pipePt, pipePoly, fits, culv, mch, reg, warn, info };
+    /* user measurement labels: [{a:[x,y], b:[x,y], text}] in metres */
+    const notesM = (D.annotations || []).map(a => {
+      try { return { a: cfg.toM ? cfg.toM(a.a) : a.a, b: cfg.toM ? cfg.toM(a.b) : a.b, text: String(a.text || "") }; } catch (e) { return null; }
+    }).filter(Boolean);
+    return { cfg, R, NRM, chD, halfW, segs, rawTies: raw.sort((x, y) => x.c - y.c), notesM, first, end, ties, off, pipePt, pipePoly, fits, culv, mch, reg, warn, info };
   };
 
   /* ---------------------------------------------------------------- sheets */
@@ -126,6 +133,8 @@
       return out;
     }
     const LEG_ROWS = [["WASHOUT_VALVE", "WASHOUT VALVE"], ["AIR_VALVE", "AIR VALVE"], ["SECTION_VALVE", "SECTION VALVE"], ["REDUCER", "REDUCER"], ["PE_FLANGE_ADAPTOR", "PE FLANGE ADAPTOR"], ["FLOW_METER", "FLOW METER"]];
+    const used = new Set(PL.fits.map(f => f.sym));
+    [["TEE", "TEE"], ["END_CAP", "END CAP"], ["JOINT_TICK", "BEND / COUPLING / STUB"], ["WASHOUT_FILL_CHAMBER", "WASHOUT FILL CHAMBER"]].forEach(r => { if (used.has(r[0])) LEG_ROWS.push(r); });
     const LEG_LINES = [["PIPE-EXISTING", "EXISTING HDPE PIPE LINE", 0], ...Object.keys(pipeLayers).map(n => [n, pipeLayers[n].s.legend, wSheet(pipeLayers[n].s.dia)])];
     function legend(ox, oy, lx, ly, h = 1.6) {
       const out = [E.text("LEGEND", [ox + lx, oy + ly], 2.0, "LEGEND"), E.line("LEGEND", [ox + lx, oy + ly - .6], [ox + lx + 11, oy + ly - .6])];
@@ -170,6 +179,7 @@
       MODEL.push(E.ins("FITTINGS", f.sym, r.p, .6, f.rot ? ang : 0), E.text("TEXT-CHAINAGE", [r.p[0] + 1, r.p[1] + 1], .8, chs(f.ch) + "  " + f.strip));
     });
     PL.ties.forEach(([c, o]) => { const r = R.at(PL.chD(c)), n = NRM(r.u); MODEL.push(E.line("TIE-MEASURE", r.p, [r.p[0] + n[0] * o, r.p[1] + n[1] * o])); });
+    PL.notesM.forEach(nt => { MODEL.push(E.line("TEXT-LABEL", nt.a, nt.b), E.text("TEXT-LABEL", [(nt.a[0] + nt.b[0]) / 2, (nt.a[1] + nt.b[1]) / 2], .8, nt.text)); });
     for (let c = Math.ceil(PL.first / 100) * 100; c <= PL.end; c += 100) {
       const r = R.at(PL.chD(c)), n = NRM(r.u);
       MODEL.push(E.line("TEXT-CHAINAGE", r.p, [r.p[0] + n[0] * 14, r.p[1] + n[1] * 14]), E.text("TEXT-CHAINAGE", [r.p[0] + n[0] * 15, r.p[1] + n[1] * 15], 1.5, chs(c), Math.atan2(n[1], n[0]) * 180 / Math.PI));
@@ -230,7 +240,12 @@
       const rotDeg = -th * 180 / Math.PI;
       out.push(E.pline("ROAD-EDGE", road.map(T)), ...others.map(o => E.pline("ROAD-EDGE", o.map(T))));
       PL.segs.forEach(s => { const a = Math.max(s.a, c0), b = Math.min(s.b, c1); if (a < b) out.push(E.pline(s.layer, PL.pipePoly(a, b).map(T), false, wSheet(s.dia))); });
-      const labels = [], strip = [];
+      const strip = [], items = [];
+      const arrowAt = (tip, from, lay = "LEADER") => {
+        const dx = tip[0] - from[0], dy = tip[1] - from[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, L = 1.8, Wd = .45;
+        const b = [tip[0] - ux * L, tip[1] - uy * L];
+        return E.solid(lay, [tip, [b[0] - uy * Wd, b[1] + ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd], [b[0] + uy * Wd, b[1] - ux * Wd]]);
+      };
       PL.culv.forEach(cv => {
         if (cv.a < c1 && cv.b > c0) {
           [Math.max(cv.a, c0), Math.min(cv.b, c1)].forEach(cc => {
@@ -238,36 +253,124 @@
             out.push(E.line("CULVERT", T([r.p[0] - n[0] * 3, r.p[1] - n[1] * 3]), T([r.p[0] + n[0] * o, r.p[1] + n[1] * o])));
           });
           const cm = (Math.max(cv.a, c0) + Math.min(cv.b, c1)) / 2;
-          labels.push([T(R.at(PL.chD(cm)).p), `${chs(cv.a)} - ${chs(cv.b)}\\P${cv.label}`]);
+          items.push({ q: T(R.at(PL.chD(cm)).p), lines: String(cv.label).split("\\P"), culvert: true });
         }
       });
+      /* fittings: symbol on the pipe, chainages stacked vertically under the pipe, one label per group above the road */
+      const fitsIn = PL.fits.filter(f => f.ch >= c0 - 1e-6 && f.ch <= c1 + 1e-6).map(f => {
+        const r = PL.pipePt(f.ch); return { f, r, q: T(r.p) };
+      });
+      fitsIn.forEach(({ f, r, q }) => {
+        const pipeAng = Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI + rotDeg;
+        const ang = f.rotation !== undefined && f.rotation !== null && f.rotation !== "" && isFinite(+f.rotation) ? +f.rotation + rotDeg : (f.rot ? pipeAng : 0);
+        out.push(E.ins("FITTINGS", f.sym, q, 1, ang));
+        if (f.branch) { const n = NRM(r.u); out.push(E.line("PIPE-BRANCH", q, T([r.p[0] + n[0] * f.branch, r.p[1] + n[1] * f.branch]))); }
+        strip.push([f.ch, f.strip]);
+      });
+      const groups = [];
+      fitsIn.slice().sort((a, b) => a.q[0] - b.q[0]).forEach(it => {
+        const g = groups[groups.length - 1];
+        if (g && it.q[0] - g[g.length - 1].q[0] < 7 && it.q[0] - g[0].q[0] < 16) g.push(it); else groups.push([it]);
+      });
+      groups.forEach(g => {
+        const yLow = Math.min(...g.map(it => it.q[1]));
+        let x = g[0].q[0] - 1.2; const h = 2.2;
+        g.forEach((it, j) => {
+          const s = chs(it.f.ch), len = s.length * .8 * h;
+          x = Math.max(x + (j ? 3.2 : 0), it.q[0] - 1.2 + (j ? 0 : 0));
+          out.push(E.line("TEXT-CHAINAGE", [it.q[0], it.q[1] - 1.4], [it.q[0], it.q[1] - 3]));
+          out.push(E.text("TEXT-CHAINAGE", [x + 1.1, yLow - 4 - len], h, s, 90));
+        });
+        const jd = g.filter(it => it.f.jd);
+        jd.forEach((it, j) => out.push(E.ins("JUNCTION-TAG", "JD_TAG", [g[0].q[0] - 12 - j * 10, yLow - 12], .8, 0, { JD: it.f.jd })));
+        const seen = new Map();
+        g.forEach(it => {
+          const ls = String(it.f.label).split("\\P");
+          const key = g.length === 1 ? ls.join("\\P") : ls.join(" ");
+          seen.set(key, (seen.get(key) || 0) + 1);
+        });
+        let lines = [];
+        [...seen.entries()].forEach(([k, n]) => { const ls = k.split("\\P"); if (n > 1) ls[ls.length - 1] += ` (x${n})`; lines.push(...ls); });
+        if (lines.length > 8) lines = lines.slice(0, 7).concat([`+ ${lines.length - 7} MORE (SEE SCHEDULE)`]);
+        const mid = [(g[0].q[0] + g[g.length - 1].q[0]) / 2, Math.max(...g.map(it => it.q[1]))];
+        // up to 3 fittings: an arrow to each; a dense group: one arrow to the group (details on the JD sheet / schedule)
+        items.push({ q: mid, tips: g.length <= 3 ? g.map(it => it.q) : [g[Math.floor(g.length / 2)].q], lines });
+      });
+      /* labels above the road in up to 4 rows, never stacked on each other */
+      const top = Math.max(...road.concat(pp).map(p => T(p)[1])) + 12;
+      const boxes = [[ox + 218, ox + 248, oy + 242, oy + 282], [ox + 296, ox + 372, oy + 269, oy + 277]], RH = 7.5, lh = 2.2, gapL = 1.55 * lh;
+      if (k === 1 && PRJ.towards_start) boxes.push([ox + 30, ox + 36 + (PRJ.towards_start.length + 5) * 2.2, oy + 260, oy + 269]);
+      if (last && PRJ.towards_end) boxes.push([ox + 392 - (PRJ.towards_end.length + 5) * 2.2, ox + 400, oy + 260, oy + 269]);
+      const leaders = [];
+      const segX = (a, b, c, d, e, f, g, h) => { const o = (px, py, qx, qy, rx, ry) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px)); return o(a, b, c, d, e, f) * o(a, b, c, d, g, h) < 0 && o(e, f, g, h, a, b) * o(e, f, g, h, c, d) < 0; };
+      const hit = (x0, x1, y0, y1) => boxes.some(([a, b, c, d]) => x0 < b + 2 && x1 > a - 2 && y0 < d + 1 && y1 > c - 1);
+      items.sort((a, b) => a.q[0] - b.q[0]).forEach(it => {
+        const w = Math.max(...it.lines.map(x => x.length)) * .82 * lh + 4, hgt = it.lines.length * gapL + 1;
+        let best = null;
+        for (let r = 0; r < 12; r++) {
+          const yb = top + r * RH;
+          if (yb + hgt > oy + 280) break;
+          for (const dx of [0, -w / 2, -w + 4, 6, -w - 6, 14, -w - 14, 26, -w - 26, 40, -w - 40]) {
+            const x0 = Math.min(Math.max(it.q[0] - 2 + dx, ox + 30), ox + 398 - w);
+            if (hit(x0, x0 + w, yb - 1, yb + hgt)) continue;
+            const sx = Math.min(Math.max(it.q[0], x0), x0 + w);
+            let cross = 0;
+            for (let t = .08; t < 1; t += .08) { const px = sx + (it.q[0] - sx) * t, py = yb + (it.q[1] - yb) * t; if (boxes.some(([a, b, c, d]) => px > a && px < b && py > c && py < d)) cross++; }
+            for (const L of leaders) if (segX(sx, yb, it.q[0], it.q[1], ...L)) cross++;
+            const cost = Math.abs(sx - it.q[0]) * 1.5 + r * 4.5 + (sx === it.q[0] ? 0 : 3) + cross * 60;
+            if (!best || cost < best.cost) best = { r, x0, cost, yb };
+          }
+        }
+        if (!best) { const yb = top; best = { r: 0, x0: Math.min(Math.max(it.q[0] - 2, ox + 30), ox + 398 - w), yb }; }
+        boxes.push([best.x0, best.x0 + w, best.yb - 1, best.yb + hgt]);
+        const ul = best.yb, ty = ul + 1.2 + gapL * (it.lines.length - 1);
+        out.push(...E.mtext("TEXT-LABEL", [best.x0 + 1, ty], lh, it.lines.join("\\P"), 0, 1.55), E.line("LEADER", [best.x0, ul], [best.x0 + w, ul]));
+        const sx = Math.min(Math.max(it.q[0], best.x0), best.x0 + w);
+        (it.tips || [[it.q[0], it.q[1]]]).forEach(tp => {
+          const tip = [tp[0], tp[1] + (it.culvert ? .5 : 1.6)];
+          leaders.push([sx, ul, tip[0], tip[1]]);
+          out.push(E.line("LEADER", [sx, ul], tip), arrowAt(tip, [sx, ul]));
+        });
+      });
+      /* DPR tie measurements as dimension lines (road edge / centre line / shoulder -> pipe) */
+      const dimLine = (a, b, txt, lay = "TIE-MEASURE", h = 1.5) => {
+        const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, t = .7;
+        let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang < -90) ang += 180;
+        const tl = String(txt).length * .82 * h, ra = ang * Math.PI / 180, vx = Math.cos(ra), vy = Math.sin(ra), fwd = vx * ux + vy * uy > 0;
+        let tp;
+        if (L > tl + 2) { const m = [(a[0] + b[0]) / 2 - uy * .6, (a[1] + b[1]) / 2 + ux * .6]; tp = [m[0] - vx * tl / 2, m[1] - vy * tl / 2]; }
+        else { const e = fwd ? .8 : .8 + tl; tp = [b[0] + ux * e - vy * h / 2, b[1] + uy * e + vx * h / 2]; }   // short: text beyond the pipe end
+        return [E.line(lay, a, b), E.line(lay, [a[0] - (ux + uy) * t, a[1] - (uy - ux) * t], [a[0] + (ux + uy) * t, a[1] + (uy - ux) * t]),
+          E.line(lay, [b[0] - (ux + uy) * t, b[1] - (uy - ux) * t], [b[0] + (ux + uy) * t, b[1] + (uy - ux) * t]),
+          E.text(lay, tp, h, txt, ang)];
+      };
+      if (AL.show_ties !== false) {
+        let lastX = -1e9;
+        PL.rawTies.filter(t => t.c >= c0 && t.c <= c1).forEach(t => {
+          const r = R.at(PL.chD(t.c)), n = NRM(r.u), sh = parseFloat(AL.shoulder_m) || 1.0;
+          const refOff = PL.cfg.refIsEdge ? (t.ref === "C" ? -PL.halfW(t.c) : t.ref === "S" ? sh : 0) : (t.ref === "C" ? 0 : PL.halfW(t.c) + (t.ref === "S" ? sh : 0));
+          const a = T([r.p[0] + n[0] * refOff, r.p[1] + n[1] * refOff]), b = T(PL.pipePt(t.c).p);
+          if (a[0] - lastX < 22 || Math.hypot(b[0] - a[0], b[1] - a[1]) < 1.2) return;
+          if (fitsIn.some(it => Math.abs(it.q[0] - a[0]) < 9)) return;
+          lastX = a[0];
+          out.push(...dimLine(a, b, `${(+t.d).toFixed(1)}m ${t.ref === "C" ? "C/L" : t.ref === "S" ? "SH" : "R.E"}`, "TIE-MEASURE", 1.7));
+        });
+      }
+      PL.notesM.forEach(nt => {
+        const sa = R.near(nt.a).s + PL.cfg.startCh - PL.cfg.s0, sb = R.near(nt.b).s + PL.cfg.startCh - PL.cfg.s0;
+        if (Math.max(sa, sb) < c0 || Math.min(sa, sb) > c1) return;
+        out.push(...dimLine(T(nt.a), T(nt.b), nt.text, "TEXT-LABEL", 2.0));
+      });
+      /* pipe call-out below the pipe, where no fitting chainages are */
       PL.segs.forEach(s => {
         const a = Math.max(s.a, c0), b = Math.min(s.b, c1);
-        if (b - a > 40) {
-          const q = T(PL.pipePt(a + (b - a) * .62).p);
-          out.push(E.text("TEXT-LABEL", [q[0] + 4, q[1] - 13], 2.8, s.label), E.line("LEADER", [q[0], q[1] - .6], [q[0] + 3, q[1] - 11]),
-            E.solid("LEADER", [[q[0] - .5, q[1] - 2], [q[0] + .7, q[1] - 2], [q[0], q[1] - .4], [q[0], q[1] - .4]]));
-        }
-      });
-      PL.fits.forEach(f => {
-        if (f.ch < c0 - 1e-6 || f.ch > c1 + 1e-6) return;
-        const r = PL.pipePt(f.ch), q = T(r.p), ang = Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI + rotDeg;
-        out.push(E.ins("FITTINGS", f.sym, q, 1, f.rot ? ang : 0));
-        if (f.branch) { const n = NRM(r.u); out.push(E.line("PIPE-BRANCH", q, T([r.p[0] + n[0] * f.branch, r.p[1] + n[1] * f.branch]))); }
-        labels.push([q, chs(f.ch) + "\\P" + f.label]); strip.push([f.ch, f.strip]);
-        if (f.jd) out.push(E.ins("JUNCTION-TAG", "JD_TAG", [q[0] + 4, q[1] - 16], .8, 0, { JD: f.jd }), E.line("LEADER", [q[0], q[1] - 1.5], [q[0] + 4, q[1] - 11.6]));
+        if (b - a <= 40) return;
+        const tw = String(s.label).length * .82 * 2.8 + 6;
+        const cand = [.62, .4, .8, .25, .5, .9, .15, .7].map(t => a + (b - a) * t).find(c => { const x = T(PL.pipePt(c).p)[0]; return x + tw < ox + 400 && fitsIn.every(it => it.q[0] < x - 8 || it.q[0] > x + tw); }) ?? a + (b - a) * .62;
+        const q = T(PL.pipePt(cand).p), from = [q[0] + 3, q[1] - 11], tip = [q[0], q[1] - .5];
+        out.push(E.text("TEXT-LABEL", [q[0] + 4, q[1] - 13], 2.8, s.label), E.line("LEADER", from, tip), arrowAt(tip, from));
       });
       PL.mch.forEach(m => { if (m.ch >= c0 && m.ch <= c1) strip.push([m.ch, m.label]); });
-      labels.sort((a, b) => a[0][0] - b[0][0]);
-      const top = Math.max(...road.concat(pp).map(p => T(p)[1])) + 16;
-      let lastx = -1e9;
-      labels.forEach(([q, lab]) => {
-        const ls = lab.split("\\P"), w = Math.max(...ls.map(x => x.length)) * .82 * 2.2 + 5;
-        let lx = Math.max(q[0] - 2, lastx); if (lx + w > ox + 398) lx = ox + 398 - w;
-        const ty = top + 6 + 3.6 * (ls.length - 1); lastx = lx + w; const byy = ty - 3.6 * (ls.length - 1) - 1.2;
-        out.push(...E.mtext("TEXT-LABEL", [lx + 2, ty], 2.2, lab, 0, 1.55), E.line("LEADER", [lx, byy], [lx + w - 4, byy]), E.line("LEADER", [q[0], q[1] + 1.8], [q[0], top - 6]),
-          E.line("LEADER", [q[0], top - 6], [lx + 1, byy]), E.solid("LEADER", [[q[0] - .6, q[1] + 3.2], [q[0] + .6, q[1] + 3.2], [q[0], q[1] + 1.4], [q[0], q[1] + 1.4]]));
-      });
       [[c0, k > 1 ? `Page:${String(pg - 1).padStart(2, "0")}` : null], [c1, last ? null : `Page:${String(pg + 1).padStart(2, "0")}`]].forEach(([cc, t]) => {
         if (!t) return;
         const r = R.at(PL.chD(cc)), n = NRM(r.u), o = PL.off(cc) + 8;
@@ -279,9 +382,9 @@
       out.push(E.ins("NORTH-ARROW", "NORTH_ARROW", [ox + 232, oy + 262], .8, rotDeg), E.text("NOTES", [ox + 300, oy + 272], 2.2, `SCALE 1:${den} (PLAN)`), ...legend(ox, oy, 32, 178), ...keyInset(ox, oy, c0, c1));
       const SY = oy + 72, xa = ox + 45, xb = ox + 395, SX = cc => xa + (cc - c0) / (c1 - c0) * (xb - xa);
       out.push(E.line("CHAINAGE-STRIP", [xa, SY], [xb, SY]));
-      const items = (k > 1 ? [[c0, `CONT'D FROM\\PPAGE NO:${String(pg - 1).padStart(2, "0")}`]] : []).concat(strip.sort((a, b) => a[0] - b[0])).concat(last ? [] : [[c1, `CONT'D ON\\PPAGE NO:${String(pg + 1).padStart(2, "0")}`]]);
+      const sItems = (k > 1 ? [[c0, `CONT'D FROM\\PPAGE NO:${String(pg - 1).padStart(2, "0")}`]] : []).concat(strip.sort((a, b) => a[0] - b[0])).concat(last ? [] : [[c1, `CONT'D ON\\PPAGE NO:${String(pg + 1).padStart(2, "0")}`]]);
       let lx2 = -99;
-      items.forEach(([cc, lab]) => {
+      sItems.forEach(([cc, lab]) => {
         const x = SX(cc), lx = Math.max(x, lx2 + 7.5); lx2 = lx;
         out.push(E.line("CHAINAGE-STRIP", [x, SY], [x, SY + 5]), E.line("CHAINAGE-STRIP", [x, SY + 5], [lx, SY + 9]), E.line("CHAINAGE-STRIP", [lx, SY + 9], [lx, SY + 12]), E.line("CHAINAGE-STRIP", [lx, SY + 12], [lx + 10, SY + 22]));
         lab.split("\\P").forEach((ln, j) => out.push(E.text("CHAINAGE-STRIP", [lx + .8 + 3.2 * j, SY + 12.6 - 3.2 * j], 2.6, ln, 45)));
@@ -329,10 +432,11 @@
   PD.exportDXF = function (DR) {
     return PD.writeDXF(DR.MODEL.concat(...DR.sheets.map(s => s.E)), DR.layers, DR.ext);
   };
-  PD.exportPDF = function (DR) {
+  PD.exportPDF = function (DR, size = "a3") {
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
-    DR.sheets.forEach((s, i) => { if (i) doc.addPage("a3", "landscape"); PD.renderPDF(doc, s.E, s.ox, s.oy, DR.plotw, DR.dashes); });
+    const k = { a3: 1, a2: Math.SQRT2, a1: 2, a0: 2 * Math.SQRT2 }[size] || 1;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: size, compress: true });
+    DR.sheets.forEach((s, i) => { if (i) doc.addPage(size, "landscape"); PD.renderPDF(doc, s.E, s.ox, s.oy, DR.plotw, DR.dashes, k); });
     return doc;
   };
 })();

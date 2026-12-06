@@ -25,6 +25,8 @@
   const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 21, maxNativeZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
   const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 21, maxNativeZoom: 19, attribution: "Esri World Imagery" });
   L.control.layers({ "Street map": osm, "Satellite": sat }).addTo(map);
+  let tileErr = 0;
+  [osm, sat].forEach(t => t.on && t.on("tileerror", () => { if (++tileErr > 3) $("nobase").hidden = false; }));
   L.control.scale({ imperial: false }).addTo(map);
   const gRoad = L.layerGroup().addTo(map), gPipe = L.layerGroup().addTo(map), gStart = L.layerGroup().addTo(map);
 
@@ -126,7 +128,7 @@
       blank: () => ({ from: "", to: "", dia: 250, material: "DI", suffix: "", style: "continuous", label: "" }) },
     fittings: { el: "tab-fittings", cols: [["ch", "Chainage"], ["symbol", "Type", FT_OPTS], ["label", "Label (\\P = new line)"], ["strip", "Strip text"], ["jd", "JD tag"], ["branch_m", "Branch m", "number"]],
       blank: () => ({ ch: "", symbol: "GATE_VALVE", label: "", strip: "", jd: "", branch_m: "" }) },
-    ties: { el: "tiesTable", cols: [["ch", "Chainage"], ["dist", "Distance m", "number"], ["ref", "From", ["E", "C"]]], blank: () => ({ ch: "", dist: "", ref: "E" }) },
+    ties: { el: "tiesTable", cols: [["ch", "Chainage"], ["dist", "Distance m", "number"], ["ref", "From (E edge / C centre / S shoulder)", ["E", "C", "S"]]], blank: () => ({ ch: "", dist: "", ref: "E" }) },
     culverts: { el: "tab-culverts", cols: [["from", "From ch"], ["to", "To ch"], ["label", "Label"]], blank: () => ({ from: "", to: "", label: "CULVERT CROSSING" }) },
     dpr_register: { el: "tab-register", cols: [["dpr", "DPR"], ["date", "Date"], ["side", "Side"], ["from", "From"], ["to", "To"], ["work", "Work done"]], blank: () => ({ dpr: "", date: "", side: "RHS", from: "", to: "", work: "" }) },
   };
@@ -159,10 +161,13 @@
     $("tab-project").innerHTML = `<div class="grid2">${keys.map(([k, l]) => `<label>${l}<input data-pk="${k}" value="${esc(P[k] ?? "")}"></label>`).join("")}
       <label>Plan sheet length (m)<input data-ak="sheet_length_m" type="number" value="${A.sheet_length_m ?? 270}"></label>
       <label>Plan scale 1:<input data-ak="plan_scale" type="number" value="${A.plan_scale ?? 1000}"></label>
-      <label>Default offset if no ties (m)<input data-ak="default_offset_m" type="number" step="0.1" value="${A.default_offset_m ?? 1.5}"></label></div>
+      <label>Default offset if no ties (m)<input data-ak="default_offset_m" type="number" step="0.1" value="${A.default_offset_m ?? 1.5}"></label>
+      <label>Road shoulder width (m) – for ties measured from the shoulder<input data-ak="shoulder_m" type="number" step="0.1" value="${A.shoulder_m ?? 1.0}"></label></div>
+      <label class="chk"><input type="checkbox" id="showTies" ${A.show_ties === false ? "" : "checked"}> Show DPR tie measurements (road edge / centre line → pipe) on the plan sheets</label>
       <label>Key plan notes (one per line)<textarea id="notesTa" rows="3">${esc((S.data.notes || []).join("\n"))}</textarea></label>`;
     $("tab-project").querySelectorAll("[data-pk]").forEach(i => i.addEventListener("change", () => { P[i.dataset.pk] = i.value; update(); }));
     $("tab-project").querySelectorAll("[data-ak]").forEach(i => i.addEventListener("change", () => { A[i.dataset.ak] = +i.value; update(); }));
+    $("showTies").addEventListener("change", e => { A.show_ties = e.target.checked; update(); });
     $("notesTa").addEventListener("change", e => { S.data.notes = e.target.value.split("\n").filter(Boolean); update(); });
   }
   function renderAll() {
@@ -293,7 +298,7 @@
     L.polyline([S.proj.toLL(r0.p), S.proj.toLL(r1.p)], { color: "#b42318", weight: 2, dashArray: "4 4" }).addTo(gStart);
     const tip = S.proj.toLL(r1.p); L.circleMarker(tip, { radius: 3, color: "#b42318", fillOpacity: 1 }).bindTooltip("direction of increasing chainage").addTo(gStart);
     $("startInfo").innerHTML = `Reference line <b>${esc(l.name)}</b>${refCentre ? " (centre line)" : " (road edge)"} · start at ${s0.toFixed(1)} m from its ${S.start.forward ? "first" : "last"} point · ${(dirLine.L - s0).toFixed(1)} m of road ahead · pipe side <b>${side}</b>`;
-    const cfg = { dirLine, s0, startCh, side, refIsEdge: !refCentre && others.length > 0, halfWidth: +$("halfWidth").value || 3.5, others, roadLines: S.layers.map(x => x.joined), data: S.data };
+    const cfg = { dirLine, s0, startCh, side, refIsEdge: !refCentre && others.length > 0, halfWidth: +$("halfWidth").value || 3.5, others, roadLines: S.layers.map(x => x.joined), data: S.data, toM: ll => S.proj.toM(ll) };
     if (!S.data.segments.length) { setStatus("Step 3: enter DPR measurements (Quick DPR, or the Pipes table), or import a project JSON."); enableExport(false); return; }
     try {
       const PL = PD.buildPipeline(cfg); S.result = PL;
@@ -302,10 +307,7 @@
         L.polyline(PL.pipePoly(sg.a, sg.b).map(S.proj.toLL), { color: COLORS[sg.mat] || "#7c3aed", weight: 3, opacity: .95, dashArray: sg.style === "dashdot" ? "10 4 2 4" : null })
           .bindTooltip(`${sg.dia}mm ${sg.mat} ${sg.suf}  ${chs(sg.a)} – ${chs(sg.b)}`).addTo(gPipe);
       });
-      PL.fits.forEach(f => {
-        const r = PL.pipePt(f.ch); const ang = f.rot ? -Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI : 0;
-        L.marker(S.proj.toLL(r.p), { icon: symIcon(f.sym, ang) }).bindTooltip(`${chs(f.ch)}<br>${esc(f.label).replace(/\\P/g, "<br>").replace(/%%c/g, "Ø").replace(/%%d/g, "°")}`).addTo(gPipe);
-      });
+      drawEditables(PL);
       S.drawing = PD.buildDrawing(PL);
       setStatus(PL.info.join("<br>") + `<br>${S.drawing.sheets.length} sheets: ${S.drawing.sheets.map(s => s.code).join(", ")}`);
       $("warnings").innerHTML = PL.warn.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("");
@@ -320,6 +322,7 @@
       REDUCER: '<path d="M-5 -3 L5 -6 L5 6 L-5 3Z" fill="#000"/>',
       PE_FLANGE_ADAPTOR: '<path d="M-6 5 L6 5 L6 -5 L-2 -5 L-2 -2 L-6 -2Z" fill="#fff" stroke="#000"/>',
       FLOW_METER: '<circle r="6" fill="#fff" stroke="#000"/><line x1="-4" y1="4" x2="4" y2="-4" stroke="#000"/>',
+      TEE: '<line x1="0" y1="0" x2="0" y2="-9" stroke="#000" stroke-width="1.5"/><line x1="-5" y1="-9" x2="5" y2="-9" stroke="#000" stroke-width="1.5"/><line x1="-4" y1="-6" x2="-4" y2="6" stroke="#000"/><line x1="4" y1="-6" x2="4" y2="6" stroke="#000"/>',
       JOINT_TICK: '<line x1="-1.5" y1="-6" x2="-1.5" y2="6" stroke="#000" stroke-width="1.5"/><line x1="1.5" y1="-6" x2="1.5" y2="6" stroke="#000" stroke-width="1.5"/>',
       END_CAP: '<rect x="-1" y="-6" width="3" height="12" fill="#000"/>',
       WASHOUT_FILL_CHAMBER: '<rect x="-5" y="-5" width="10" height="10" fill="#fff" stroke="#000"/>',
@@ -330,6 +333,134 @@
   }
   function setStatus(h) { $("status").innerHTML = h; }
   function enableExport(on) { ["dlDxf", "dlPdf", "pvPdf"].forEach(id => $(id).disabled = !on); }
+
+
+  /* ------------------------------------------------------------ drawing editor + measurement tools */
+  const gEdit = L.layerGroup().addTo(map), gMeas = L.layerGroup().addTo(map), gNotes = L.layerGroup().addTo(map);
+  S.tool = "select"; let measPts = [];
+  const TOOLS = { select: "Select / move symbols", add: "Add symbol", route: "Edit pipeline route", dist: "Measure distance", plen: "Pipeline length", width: "Road width", offset: "Pipe offset" };
+  $("tools").innerHTML = Object.entries(TOOLS).map(([k, v]) => `<button data-tool="${k}" title="${v}" class="${k === "select" ? "on" : ""}">${v}</button>`).join("") +
+    `<select id="addType" title="Symbol to add">${Object.keys(PD.FITTING_TYPES).map(k => `<option value="${k}">${PD.FITTING_TYPES[k].name}</option>`).join("")}</select>`;
+  $("tools").addEventListener("click", e => { const t = e.target.dataset.tool; if (t) setTool(t); });
+  function setTool(t) {
+    S.tool = t; measPts = []; gMeas.clearLayers();
+    document.querySelectorAll("#tools [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+    $("addType").hidden = t !== "add";
+    map.getContainer().classList.toggle("picking", t !== "select");
+    const help = { select: "Drag a symbol along the pipe to move it. Click a symbol to edit, rotate or delete it.", add: "Choose the symbol, then click on the pipeline where it goes.",
+      route: "Drag the white handles to move the pipeline. Click on the map to add a new route point. Right-click a handle to remove it.", dist: "Click two points.",
+      plen: "Click two points on the pipeline.", width: "Click on the road.", offset: "Click on the pipeline." }[t];
+    showPanel(`<div class="muted small">${help}</div>`);
+    if (S.result) drawEditables(S.result);
+  }
+  function showPanel(h) { $("toolPanel").innerHTML = h; $("toolPanel").hidden = !h; }
+  const PLR = () => S.result;
+  function chOf(m) { const PL = PLR(); const n = PL.R.near(m); return n.s - PL.cfg.s0 + PL.cfg.startCh; }
+  function fmtLbl(t) { return esc(t).replace(/\\P/g, "<br>").replace(/%%c/g, "Ø").replace(/%%d/g, "°"); }
+
+  function drawEditables(PL) {
+    gEdit.clearLayers(); gNotes.clearLayers();
+    PL.fits.forEach(f => {
+      const r = PL.pipePt(f.ch);
+      const rot = f.rotation !== undefined && f.rotation !== "" && f.rotation !== null && isFinite(+f.rotation) ? -(+f.rotation) : (f.rot ? -Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI : 0);
+      const mk = L.marker(S.proj.toLL(r.p), { icon: symIcon(f.sym, rot), draggable: S.tool === "select" })
+        .bindTooltip(`${chs(f.ch)}<br>${fmtLbl(f.label)}`).addTo(gPipe);
+      mk.on("click", () => { if (S.tool === "select") openFitting(f.idx); });
+      mk.on("dragend", ev => { const ll = ev.target.getLatLng(); S.data.fittings[f.idx].ch = chs(chOf(S.proj.toM([ll.lat, ll.lng]))); renderTable("fittings"); update(); openFitting(f.idx); });
+    });
+    if (S.tool === "route") {
+      PL.ties.forEach(([c, o], i) => {
+        const p = PL.pipePt(c).p;
+        const h = L.marker(S.proj.toLL(p), { draggable: true, icon: L.divIcon({ className: "handle", iconSize: [12, 12], iconAnchor: [6, 6], html: "" }) }).addTo(gEdit);
+        h.bindTooltip(`${chs(c)} · ${o.toFixed(2)} m from road edge`);
+        h.on("dragend", ev => { const ll = ev.target.getLatLng(); setTieAt(c, S.proj.toM([ll.lat, ll.lng]), true); });
+        h.on("contextmenu", () => { removeTieAt(c); });
+      });
+    }
+    (S.data.annotations || []).forEach((a, i) => {
+      L.polyline([a.a, a.b], { color: "#7c2d12", weight: 2, dashArray: "4 3" }).bindTooltip(esc(a.text), { permanent: true, direction: "center", className: "notelbl" })
+        .on("click", () => openNote(i)).addTo(gNotes);
+    });
+  }
+  function openFitting(i) {
+    const f = S.data.fittings[i]; if (!f) return;
+    showPanel(`<b>Symbol</b>
+      <div class="grid2"><label>Chainage<input id="ef_ch" value="${esc(f.ch)}"></label>
+      <label>Type<select id="ef_ty">${Object.keys(PD.FITTING_TYPES).map(k => `<option ${PD.fittingType(f.symbol) === k ? "selected" : ""} value="${k}">${PD.FITTING_TYPES[k].name}</option>`).join("")}</select></label></div>
+      <label>Label (\\P = new line)<input id="ef_lb" value="${esc(f.label || "")}"></label>
+      <div class="grid3"><label>Rotation ° (blank = along pipe)<input id="ef_rot" type="number" step="1" value="${f.rotation ?? ""}"></label>
+      <label>JD tag<input id="ef_jd" value="${esc(f.jd || "")}"></label><label>Branch m<input id="ef_br" type="number" step="0.1" value="${f.branch_m ?? ""}"></label></div>
+      <div class="grid3"><button class="btn ghost" id="ef_r90">⟳ Rotate 90°</button><button class="btn" id="ef_ok">Apply</button><button class="btn danger" id="ef_del">Delete</button></div>`);
+    $("ef_r90").onclick = () => { const v = +($("ef_rot").value || 0); $("ef_rot").value = (v + 90) % 360; };
+    $("ef_ok").onclick = () => {
+      Object.assign(f, { ch: $("ef_ch").value, symbol: $("ef_ty").value, label: $("ef_lb").value, jd: $("ef_jd").value });
+      const rv = $("ef_rot").value; if (rv === "") delete f.rotation; else f.rotation = +rv;
+      const bv = $("ef_br").value; if (bv === "") delete f.branch_m; else f.branch_m = +bv;
+      if (!f.strip || f.strip === "") f.strip = f.label.split("\\P")[0];
+      renderTable("fittings"); update();
+    };
+    $("ef_del").onclick = () => { S.data.fittings.splice(i, 1); renderTable("fittings"); showPanel(""); update(); };
+  }
+  function openNote(i) {
+    const a = S.data.annotations[i];
+    showPanel(`<b>Drawing label</b><label>Text<input id="en_tx" value="${esc(a.text)}"></label><div class="grid2"><button class="btn" id="en_ok">Apply</button><button class="btn danger" id="en_del">Delete</button></div>`);
+    $("en_ok").onclick = () => { a.text = $("en_tx").value; update(); };
+    $("en_del").onclick = () => { S.data.annotations.splice(i, 1); showPanel(""); update(); };
+  }
+  function setTieAt(c, m, keepCh) {
+    const PL = PLR(); const ch = keepCh ? c : chOf(m), r = PL.R.at(PL.chD(ch)), n = PL.NRM(r.u);
+    const off = (m[0] - r.p[0]) * n[0] + (m[1] - r.p[1]) * n[1];          // signed distance from the reference line, towards the pipe side
+    S.data.ties = S.data.ties.filter(t => Math.abs(fc(t.ch) - ch) > 0.05);
+    if (PL.cfg.refIsEdge) S.data.ties.push({ ch: +ch.toFixed(3), dist: +off.toFixed(2), ref: "E" });
+    else S.data.ties.push({ ch: +ch.toFixed(3), dist: +off.toFixed(2), ref: "C" });
+    S.data.ties.sort((a, b) => fc(a.ch) - fc(b.ch)); renderTable("ties"); update();
+  }
+  function removeTieAt(c) { S.data.ties = S.data.ties.filter(t => Math.abs(fc(t.ch) - c) > 0.05); renderTable("ties"); update(); }
+
+  map.on("click", ev => {
+    if (S.picking || !S.result || S.tool === "select") return;
+    const PL = PLR(), ll = [ev.latlng.lat, ev.latlng.lng], m = S.proj.toM(ll);
+    if (S.tool === "add") {
+      const ch = chOf(m), ty = $("addType").value, seg = PL.segs.find(sg => ch >= sg.a - .01 && ch <= sg.b + .01);
+      const lab = (seg ? `${seg.dia}mm %%c ${seg.mat} ` : "") + PD.FITTING_TYPES[ty].name.toUpperCase();
+      S.data.fittings.push({ ch: chs(ch), symbol: ty, label: lab, strip: PD.FITTING_TYPES[ty].name.toUpperCase() });
+      renderTable("fittings"); update(); setTimeout(() => openFitting(S.data.fittings.length - 1), 250); return;
+    }
+    if (S.tool === "route") { setTieAt(null, m, false); return; }
+    if (S.tool === "width" || S.tool === "offset") { measPts = [m]; finishMeasure(); return; }
+    measPts.push(m);
+    L.circleMarker(ll, { radius: 4, color: "#7c2d12" }).addTo(gMeas);
+    if (measPts.length === 2) finishMeasure();
+  });
+  function finishMeasure() {
+    const PL = PLR(); gMeas.clearLayers(); let a, b, txt, html;
+    if (S.tool === "dist") {
+      [a, b] = measPts; const d = PD.dist(a, b); txt = `${d.toFixed(2)} m`; html = `Distance <b>${d.toFixed(2)} m</b>`;
+    } else if (S.tool === "plen") {
+      const c1 = chOf(measPts[0]), c2 = chOf(measPts[1]), lo = Math.min(c1, c2), hi = Math.max(c1, c2);
+      const pts = PL.pipePoly(lo, hi); let len = 0; for (let i = 1; i < pts.length; i++) len += PD.dist(pts[i - 1], pts[i]);
+      a = pts[0]; b = pts[pts.length - 1]; txt = `PIPE LENGTH ${len.toFixed(2)} m`;
+      html = `Pipeline length <b>${len.toFixed(2)} m</b> (${chs(lo)} – ${chs(hi)}; chainage difference ${(hi - lo).toFixed(2)} m)`;
+      L.polyline(pts.map(S.proj.toLL), { color: "#f59e0b", weight: 6, opacity: .6 }).addTo(gMeas);
+    } else if (S.tool === "width") {
+      const c = chOf(measPts[0]), r = PL.R.at(PL.chD(c)); let o = null;
+      PL.cfg.others.forEach(O => { const n = O.near(r.p); if (!o || n.d < o.d) o = n; });
+      if (!o) { showPanel("Only one road line – road width cannot be measured."); return; }
+      a = r.p; b = o.q; const w = o.d; txt = `ROAD WIDTH ${w.toFixed(2)} m`; html = `Road width at ${chs(c)}: <b>${w.toFixed(2)} m</b>`;
+    } else if (S.tool === "offset") {
+      const c = chOf(measPts[0]), r = PL.R.at(PL.chD(c)), n = PL.NRM(r.u), p = PL.pipePt(c).p, hw = PL.halfW(c);
+      const fromRef = PD.dist(r.p, p), cl = PL.cfg.refIsEdge ? [r.p[0] - n[0] * hw, r.p[1] - n[1] * hw] : r.p, edge = PL.cfg.refIsEdge ? r.p : [r.p[0] + n[0] * hw, r.p[1] + n[1] * hw];
+      const dE = PD.dist(edge, p), dC = PD.dist(cl, p);
+      a = edge; b = p; txt = `${dE.toFixed(2)} m FROM R.E / ${dC.toFixed(2)} m FROM C/L`;
+      html = `At ${chs(c)}: pipe is <b>${dE.toFixed(2)} m</b> from the road edge and <b>${dC.toFixed(2)} m</b> from the road centre line (half road width ${hw.toFixed(2)} m)`;
+      L.polyline([S.proj.toLL(cl), S.proj.toLL(p)], { color: "#0ea5e9", weight: 2, dashArray: "2 3" }).addTo(gMeas);
+    }
+    L.polyline([S.proj.toLL(a), S.proj.toLL(b)], { color: "#7c2d12", weight: 3 }).addTo(gMeas);
+    showPanel(`${html}<label>Label text<input id="ms_tx" value="${esc(txt)}"></label><button class="btn" id="ms_add">Add this label to the drawing</button>`);
+    const A = S.proj.toLL(a), Bp = S.proj.toLL(b);
+    $("ms_add").onclick = () => { (S.data.annotations = S.data.annotations || []).push({ a: A, b: Bp, text: $("ms_tx").value }); gMeas.clearLayers(); showPanel("Label added – it is drawn on the plan sheet, the DXF and the PDF."); update(); };
+    measPts = [];
+  }
 
   /* ------------------------------------------------------------ export */
   const fname = () => (S.data.project.road_name || S.data.project.zone || "Pipeline").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "_") + "_AsBuilt";
@@ -347,8 +478,8 @@
       const z = new JSZip(); z.file(fname() + ".dxf", s); download(await z.generateAsync({ type: "blob", compression: "DEFLATE" }), fname() + "_DXF.zip");
     } else download(new Blob([s], { type: "application/dxf" }), fname() + ".dxf");
   });
-  $("dlPdf").addEventListener("click", () => { setStatus("Building PDF…"); setTimeout(() => { const d = PD.exportPDF(S.drawing); download(d.output("blob"), fname() + ".pdf"); build(); }, 30); });
-  $("pvPdf").addEventListener("click", () => { const d = PD.exportPDF(S.drawing); $("pdfFrame").src = d.output("bloburl"); $("pdfModal").hidden = false; });
+  $("dlPdf").addEventListener("click", () => { setStatus("Building PDF…"); setTimeout(() => { const sz = $("paper").value; const d = PD.exportPDF(S.drawing, sz); download(d.output("blob"), fname() + (sz === "a3" ? "" : "_" + sz.toUpperCase()) + ".pdf"); build(); }, 30); });
+  $("pvPdf").addEventListener("click", () => { const d = PD.exportPDF(S.drawing, $("paper").value); $("pdfFrame").src = d.output("bloburl"); $("pdfModal").hidden = false; });
   $("closePdf").addEventListener("click", () => { $("pdfModal").hidden = true; $("pdfFrame").src = "about:blank"; });
   $("exportJson").addEventListener("click", () => download(new Blob([JSON.stringify(S.data, null, 1)], { type: "application/json" }), fname() + "_project.json"));
   $("importJson").addEventListener("change", async e => {

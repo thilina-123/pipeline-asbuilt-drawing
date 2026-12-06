@@ -89,7 +89,7 @@
             <label>From chainage<input id="q_from" placeholder="0+110.10"></label><label>To chainage<input id="q_to" placeholder="0+121.95"></label><label>Pipe length (m)<input id="q_len" type="number" step="0.01"></label>
             <label>Pipe dia (mm)<input id="q_dia" type="number" value="250"></label><label>Material<select id="q_mat"><option>DI</option><option>HDPE</option><option>PVC</option><option>GI</option></select></label><label>Class / SDR<input id="q_sdr" placeholder="SDR11"></label>
             <label>Tie at From (m)<input id="q_t0" type="number" step="0.1"></label><label>Tie at To (m)<input id="q_t1" type="number" step="0.1"></label>
-            <label>Tie measured from<select id="q_ref"><option value="E">Road edge</option><option value="C">Road centre</option></select></label>
+            <label>Tie measured from<select id="q_ref"><option value="E">Road edge</option><option value="C">Road centre</option><option value="S">Road shoulder</option></select></label>
           </div>
           <label>Fittings in this DPR – one per line: <code>chainage, type, label</code>
             <textarea id="q_fits" rows="3" placeholder="0+110.10, GATE_VALVE, 300mm %%c GATE VALVE&#10;0+117.95, BEND, 250mm %%c DI 45%%d BEND"></textarea></label>
@@ -116,11 +116,12 @@
           <button class="btn" id="dlPdf" disabled>Download PDF</button>
           <button class="btn ghost" id="pvPdf" disabled>Preview PDF</button>
         </div>
+        <label>PDF paper size<select id="paper"><option value="a3">A3 (420 × 297)</option><option value="a1">A1 (841 × 594)</option><option value="a0">A0 (1189 × 841)</option></select></label>
         <p class="muted small">DXF opens in AutoCAD (all sheets are laid out in model space next to the real-coordinate drawing). For DWG: open the DXF in AutoCAD → Save As → DWG.</p>
       </div>
     </section>
   </aside>
-  <div id="mapwrap"><div id="map"></div><div id="hint" class="hint" hidden>Click on a road line to set the pipeline start point</div></div>
+  <div id="mapwrap"><div id="map"></div><div id="tools" class="tools"></div><div id="toolPanel" class="toolpanel" hidden></div><div id="nobase" class="nobase" hidden>Background map tiles cannot load here (Claude pages block online images). Road and pipeline are drawn from your shapefile.</div><div id="hint" class="hint" hidden>Click on a road line to set the pipeline start point</div></div>
 </main>
 <div id="pdfModal" class="modal" hidden><div class="modal-in"><button class="btn ghost" id="closePdf">Close</button><iframe id="pdfFrame" title="PDF preview"></iframe></div></div>
 

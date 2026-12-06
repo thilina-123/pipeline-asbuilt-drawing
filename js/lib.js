@@ -203,6 +203,7 @@ const B = {
   FLOW_METER: [E.line(L0, [-2.6, -1.6], [-2.6, 1.6]), E.line(L0, [-2.2, -1.6], [-2.2, 1.6]), E.line(L0, [2.4, -1.6], [2.4, 1.6]), E.circ(L0, [0, 0], 1.5),
     E.line(L0, [-1, -1], [1, 1]), E.solid(L0, [[1, 1], [.35, .75], [.75, .35], [.75, .35]])],
   JOINT_TICK: [E.line(L0, [-.3, -1.1], [-.3, 1.1]), E.line(L0, [.3, -1.1], [.3, 1.1])],
+  TEE: [E.line(L0, [0, 0], [0, 3.2]), E.line(L0, [-1.4, 3.2], [1.4, 3.2]), E.line(L0, [-1.4, 3.7], [1.4, 3.7]), E.line(L0, [-1.2, -1.1], [-1.2, 1.1]), E.line(L0, [1.2, -1.1], [1.2, 1.1])],
   END_CAP: [E.line(L0, [0, -1], [0, 1]), E.line(L0, [.35, -1], [.35, 1]), E.line(L0, [0, -1], [.35, -1]), E.line(L0, [0, 1], [.35, 1])],
   WASHOUT_FILL_CHAMBER: [E.rect(L0, -1, -1, 1, 1)],
   JOINT_BALL: [E.circ(L0, [0, 0], .7), ...E.halfdisc(L0, [0, 0], .7)],
@@ -222,7 +223,7 @@ PD.FITTING_TYPES = {
   FLOW_METER: { sym: "FLOW_METER", name: "Flow meter", rot: true },
   BEND: { sym: "JOINT_TICK", name: "Bend", rot: true },
   COUPLING: { sym: "JOINT_TICK", name: "Coupling", rot: true },
-  TEE: { sym: "JOINT_TICK", name: "Tee", rot: true },
+  TEE: { sym: "TEE", name: "Tee", rot: true },
   STUB: { sym: "JOINT_TICK", name: "Stub / joint", rot: true },
   END_CAP: { sym: "END_CAP", name: "End cap", rot: true },
   WASHOUT_FILL_CHAMBER: { sym: "WASHOUT_FILL_CHAMBER", name: "Washout fill chamber", rot: true },
@@ -309,13 +310,13 @@ PD.writeDXF = function (ents, layers, ext) {
 };
 
 /* ------------------------------------------------------------ PDF renderer (jsPDF, A3 landscape, mm) */
-PD.renderPDF = function (doc, ents, ox, oy, plotw, dashes) {
-  const Y = y => 297 - (y - oy), X = x => x - ox;
+PD.renderPDF = function (doc, ents, ox, oy, plotw, dashes, k = 1) {
+  const Y = y => (297 - (y - oy)) * k, X = x => (x - ox) * k;
   const PT = 72 / 25.4;
   function setStyle(layer, w) {
-    doc.setLineWidth(w || plotw[layer] || 0.18);
+    doc.setLineWidth((w || plotw[layer] || 0.18) * k);
     const d = dashes[layer];
-    if (doc.setLineDashPattern) doc.setLineDashPattern(d || [], 0);
+    if (doc.setLineDashPattern) doc.setLineDashPattern(d ? d.map(v => v * k) : [], 0);
   }
   function draw(e, k0, lay) {
     const L = e.l === "0" ? lay : e.l;
@@ -328,9 +329,9 @@ PD.renderPDF = function (doc, ents, ox, oy, plotw, dashes) {
       setStyle(L, e.w);
       if (doc.setLineCap) doc.setLineCap(e.w ? "butt" : "round");
       if (doc.setLineJoin) doc.setLineJoin("round");
-      const segs = []; for (let i = 1; i < p.length; i++) segs.push([p[i][0] - p[i - 1][0], -(p[i][1] - p[i - 1][1])]);
+      const segs = []; for (let i = 1; i < p.length; i++) segs.push([(p[i][0] - p[i - 1][0]) * k, -(p[i][1] - p[i - 1][1]) * k]);
       doc.lines(segs, X(p[0][0]), Y(p[0][1]), [1, 1], "S", false);
-    } else if (e.t === "CIRCLE") { setStyle(L); const c = T(e.c); doc.circle(X(c[0]), Y(c[1]), e.r * sc, "S"); }
+    } else if (e.t === "CIRCLE") { setStyle(L); const c = T(e.c); doc.circle(X(c[0]), Y(c[1]), e.r * sc * k, "S"); }
     else if (e.t === "ARC") {
       setStyle(L); const c = T(e.c); let a0 = e.a0 + rr, a1 = e.a1 + rr; if (a1 < a0) a1 += 360;
       const pts = []; for (let a = a0; a <= a1 + 1e-6; a += (a1 - a0) / 16) pts.push([c[0] + e.r * sc * Math.cos(a * Math.PI / 180), c[1] + e.r * sc * Math.sin(a * Math.PI / 180)]);
@@ -342,7 +343,7 @@ PD.renderPDF = function (doc, ents, ox, oy, plotw, dashes) {
     } else if (e.t === "TEXT") {
       const s = String(e.s).replace(/%%c/g, "Ø").replace(/%%d/g, "°");
       doc.setFont("helvetica", e.style === "TITLE_ITALIC" ? "italic" : "normal");
-      doc.setFontSize(e.h * sc * PT / 0.72);
+      doc.setFontSize(e.h * sc * PT / 0.72 * k);
       const p = T(e.p), ang = e.rot + rr;
       const opt = { angle: ang, baseline: "alphabetic" };
       if (e.align === "C" && !ang) opt.align = "center";
@@ -351,7 +352,7 @@ PD.renderPDF = function (doc, ents, ox, oy, plotw, dashes) {
     } else if (e.t === "INSERT") {
       B[e.name].forEach(c => {
         if (c.t === "ATTDEF") {
-          const p = PD.xf(c.p, e); doc.setFont("helvetica", "normal"); doc.setFontSize(c.h * e.sc * PT / 0.72);
+          const p = PD.xf(c.p, e); doc.setFont("helvetica", "normal"); doc.setFontSize(c.h * e.sc * PT / 0.72 * k);
           doc.text(String(e.attrs[c.tag] ?? c.def), X(p[0]), Y(p[1]), { angle: e.rot });
         } else draw(c, e, e.l);
       });
