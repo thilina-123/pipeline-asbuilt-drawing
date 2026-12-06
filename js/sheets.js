@@ -7,6 +7,7 @@
      cfg: { dirLine: Line (oriented in increasing chainage), s0, startCh, side: 'RHS'|'LHS', refIsEdge, halfWidth,
             others: [Line], roadLines: [[x,y]...], data: project json } */
   PD.buildPipeline = function (cfg) {
+    PD.registerCustomSymbols(cfg.data && cfg.data.custom_symbols);
     const D = cfg.data, warn = [], info = [];
     const R = cfg.dirLine, NRM = cfg.side === "LHS" ? PD.leftN : PD.rightN;
     const chD = ch => cfg.s0 + (ch - cfg.startCh);
@@ -135,6 +136,7 @@
     const LEG_ROWS = [["WASHOUT_VALVE", "WASHOUT VALVE"], ["AIR_VALVE", "AIR VALVE"], ["SECTION_VALVE", "SECTION VALVE"], ["REDUCER", "REDUCER"], ["PE_FLANGE_ADAPTOR", "PE FLANGE ADAPTOR"], ["FLOW_METER", "FLOW METER"]];
     const used = new Set(PL.fits.map(f => f.sym));
     [["TEE", "TEE"], ["END_CAP", "END CAP"], ["JOINT_TICK", "BEND / COUPLING / STUB"], ["WASHOUT_FILL_CHAMBER", "WASHOUT FILL CHAMBER"]].forEach(r => { if (used.has(r[0])) LEG_ROWS.push(r); });
+    Object.values(PD.FITTING_TYPES).forEach(t => { if (t.custom && used.has(t.sym)) LEG_ROWS.push([t.sym, String(t.name).toUpperCase()]); });
     const LEG_LINES = [["PIPE-EXISTING", "EXISTING HDPE PIPE LINE", 0], ...Object.keys(pipeLayers).map(n => [n, pipeLayers[n].s.legend, wSheet(pipeLayers[n].s.dia)])];
     function legend(ox, oy, lx, ly, h = 1.6) {
       const out = [E.text("LEGEND", [ox + lx, oy + ly], 2.0, "LEGEND"), E.line("LEGEND", [ox + lx, oy + ly - .6], [ox + lx + 11, oy + ly - .6])];

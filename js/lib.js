@@ -228,6 +228,31 @@ PD.FITTING_TYPES = {
   END_CAP: { sym: "END_CAP", name: "End cap", rot: true },
   WASHOUT_FILL_CHAMBER: { sym: "WASHOUT_FILL_CHAMBER", name: "Washout fill chamber", rot: true },
 };
+/* user-drawn symbols: shapes in paper mm, origin = insertion point on the pipe, +x = along the pipe */
+PD.customToEnts = function (shapes) {
+  const out = [];
+  (shapes || []).forEach(sh => {
+    if (sh.t === "line") out.push(E.line(L0, sh.a, sh.b));
+    else if (sh.t === "circ") out.push(E.circ(L0, sh.c, sh.r));
+    else if (sh.t === "disc") { out.push(E.circ(L0, sh.c, sh.r)); for (let i = 0; i < 16; i++) { const t0 = i * Math.PI / 8, t1 = (i + 1) * Math.PI / 8, p1 = [sh.c[0] + sh.r * Math.cos(t0), sh.c[1] + sh.r * Math.sin(t0)], p2 = [sh.c[0] + sh.r * Math.cos(t1), sh.c[1] + sh.r * Math.sin(t1)]; out.push(E.solid(L0, [sh.c, p1, p2, p2])); } }
+    else if (sh.t === "rect") out.push(E.rect(L0, Math.min(sh.a[0], sh.b[0]), Math.min(sh.a[1], sh.b[1]), Math.max(sh.a[0], sh.b[0]), Math.max(sh.a[1], sh.b[1])));
+    else if (sh.t === "frect") { const x0 = Math.min(sh.a[0], sh.b[0]), x1 = Math.max(sh.a[0], sh.b[0]), y0 = Math.min(sh.a[1], sh.b[1]), y1 = Math.max(sh.a[1], sh.b[1]); out.push(E.solid(L0, [[x0, y0], [x1, y0], [x0, y1], [x1, y1]])); }
+    else if (sh.t === "tri") out.push(E.solid(L0, [sh.a, sh.b, sh.c, sh.c]));
+    else if (sh.t === "text") out.push(E.text(L0, sh.p, sh.h || 1, sh.s || ""));
+  });
+  return out;
+};
+PD.blockName = n => "U_" + String(n || "SYMBOL").toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 28);
+PD.registerCustomSymbols = function (list) {
+  Object.keys(PD.FITTING_TYPES).forEach(k => { if (PD.FITTING_TYPES[k].custom) delete PD.FITTING_TYPES[k]; });
+  Object.keys(B).forEach(k => { if (k.startsWith("U_")) delete B[k]; });
+  (list || []).forEach(cs => {
+    if (!cs || !cs.shapes || !cs.shapes.length) return;
+    const key = cs.key || PD.blockName(cs.name); cs.key = key;
+    B[key] = PD.customToEnts(cs.shapes);
+    PD.FITTING_TYPES[key] = { sym: key, name: cs.name || key, rot: cs.rot !== false, custom: true };
+  });
+};
 PD.fittingType = function (s) {
   s = String(s || "").toUpperCase().replace(/[\s-]+/g, "_");
   const alias = { SLUICE_VALVE: "GATE_VALVE", PE_FLANGE_ADAPTOR: "FLANGE_ADAPTOR", WASHOUT: "WASHOUT_VALVE", CAP: "END_CAP", JOINT_TICK: "STUB", AIR_VALVE_TEE: "AIR_VALVE" };

@@ -14,7 +14,7 @@
         contractor: "", contractor_address: "", contractor_logo_text: "", project_manager: "", prepared_by: "", date: today(), status: "AS BUILT",
         drawing_prefix: "XXX/2021/01-ASB", keyplan_title: "KEY PLAN", side_title: "", towards_start: "", towards_end: "" },
       alignment: { start_chainage: "0+000.00", side: "AUTO", sheet_length_m: 270, plan_scale: 1000, default_offset_m: 1.5 },
-      segments: [], fittings: [], ties: [], culverts: [], material_changes: [], dpr_register: [],
+      segments: [], fittings: [], ties: [], culverts: [], material_changes: [], dpr_register: [], custom_symbols: [], annotations: [],
       notes: ["ROAD ALIGNMENT FROM SHAPEFILE.", "PIPE LOCATED FROM DPR TIE MEASUREMENTS. PIPE WIDTH SHOWN LESS THAN ROAD WIDTH."],
     };
   }
@@ -274,7 +274,7 @@
 
   /* ------------------------------------------------------------ build + preview */
   let timer = null;
-  function update() { clearTimeout(timer); timer = setTimeout(build, 150); }
+  function update() { clearTimeout(timer); timer = setTimeout(() => { build(); snap(); }, 150); }
   function build() {
     drawRoads();
     gStart.clearLayers(); gPipe.clearLayers();
@@ -327,7 +327,8 @@
       END_CAP: '<rect x="-1" y="-6" width="3" height="12" fill="#000"/>',
       WASHOUT_FILL_CHAMBER: '<rect x="-5" y="-5" width="10" height="10" fill="#fff" stroke="#000"/>',
     };
-    const g = map_[sym] || map_.JOINT_TICK;
+    const cs = (S.data.custom_symbols || []).find(c => c.key === sym);
+    const g = cs ? shapesSvg(cs.shapes, 4.5) : (map_[sym] || map_.JOINT_TICK);
     return L.divIcon({ className: "symicon", iconSize: [24, 24], iconAnchor: [12, 12],
       html: `<svg width="24" height="24" viewBox="-12 -12 24 24"><g transform="rotate(${ang})">${g}</g></svg>` });
   }
@@ -340,7 +341,9 @@
   S.tool = "select"; let measPts = [];
   const TOOLS = { select: "Select / move symbols", add: "Add symbol", route: "Edit pipeline route", dist: "Measure distance", plen: "Pipeline length", width: "Road width", offset: "Pipe offset" };
   $("tools").innerHTML = Object.entries(TOOLS).map(([k, v]) => `<button data-tool="${k}" title="${v}" class="${k === "select" ? "on" : ""}">${v}</button>`).join("") +
-    `<select id="addType" title="Symbol to add">${Object.keys(PD.FITTING_TYPES).map(k => `<option value="${k}">${PD.FITTING_TYPES[k].name}</option>`).join("")}</select>`;
+    `<select id="addType" title="Symbol to add"></select>` +
+    `<button id="symEdBtn" title="Draw your own symbol and save it as a block">✎ Symbol editor</button>` +
+    `<button id="undoBtn" title="Undo (Ctrl+Z)" disabled>↶ Undo</button><button id="redoBtn" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>`;
   $("tools").addEventListener("click", e => { const t = e.target.dataset.tool; if (t) setTool(t); });
   function setTool(t) {
     S.tool = t; measPts = []; gMeas.clearLayers();
@@ -462,6 +465,192 @@
     measPts = [];
   }
 
+  /* ------------------------------------------------------------ undo / redo */
+  const HIST = { past: [], future: [], last: null };
+  function snap() {
+    const s = JSON.stringify(S.data);
+    if (s === HIST.last) return;
+    if (HIST.last !== null) { HIST.past.push(HIST.last); if (HIST.past.length > 150) HIST.past.shift(); HIST.future = []; }
+    HIST.last = s; refreshUndo();
+  }
+  function refreshUndo() { $("undoBtn").disabled = !HIST.past.length; $("redoBtn").disabled = !HIST.future.length; }
+  function restore(json) {
+    S.data = JSON.parse(json);
+    PD.registerCustomSymbols(S.data.custom_symbols); refreshTypeLists();
+    renderAll(); showPanel(""); clearTimeout(timer); build();
+    HIST.last = JSON.stringify(S.data); refreshUndo();
+  }
+  function undo() { clearTimeout(timer); build(); snap(); if (!HIST.past.length) return; HIST.future.push(HIST.last); restore(HIST.past.pop()); }
+  function redo() { if (!HIST.future.length) return; HIST.past.push(HIST.last); restore(HIST.future.pop()); }
+  $("undoBtn").addEventListener("click", undo);
+  $("redoBtn").addEventListener("click", redo);
+  document.addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+  });
+
+  /* ------------------------------------------------------------ symbol list (built-in + user blocks) */
+  function refreshTypeLists() {
+    FT_OPTS.length = 0; FT_OPTS.push(...Object.keys(PD.FITTING_TYPES));
+    const sel = $("addType"), v = sel.value;
+    sel.innerHTML = Object.keys(PD.FITTING_TYPES).map(k => `<option value="${k}">${esc(PD.FITTING_TYPES[k].name)}${PD.FITTING_TYPES[k].custom ? " ★" : ""}</option>`).join("");
+    if (v && PD.FITTING_TYPES[v]) sel.value = v;
+  }
+  /* shapes (paper mm, y up) -> svg markup, k px per mm */
+  function shapesSvg(shapes, k, stroke = "#000", sw = 1) {
+    const P = p => `${(p[0] * k).toFixed(2)} ${(-p[1] * k).toFixed(2)}`;
+    return (shapes || []).map(sh => {
+      if (sh.t === "line") return `<path d="M${P(sh.a)} L${P(sh.b)}" stroke="${stroke}" stroke-width="${sw}" fill="none"/>`;
+      if (sh.t === "circ" || sh.t === "disc") return `<circle cx="${sh.c[0] * k}" cy="${-sh.c[1] * k}" r="${sh.r * k}" stroke="${stroke}" stroke-width="${sw}" fill="${sh.t === "disc" ? stroke : "none"}"/>`;
+      if (sh.t === "rect" || sh.t === "frect") { const x = Math.min(sh.a[0], sh.b[0]), y = Math.max(sh.a[1], sh.b[1]);
+        return `<rect x="${x * k}" y="${-y * k}" width="${Math.abs(sh.a[0] - sh.b[0]) * k}" height="${Math.abs(sh.a[1] - sh.b[1]) * k}" stroke="${stroke}" stroke-width="${sw}" fill="${sh.t === "frect" ? stroke : "none"}"/>`; }
+      if (sh.t === "tri") return `<path d="M${P(sh.a)} L${P(sh.b)} L${P(sh.c)}Z" fill="${stroke}" stroke="${stroke}" stroke-width="${sw * .5}"/>`;
+      if (sh.t === "text") return `<text x="${sh.p[0] * k}" y="${-sh.p[1] * k}" font-size="${(sh.h || 1) * k * 1.35}" font-family="Arial" fill="${stroke}">${esc(sh.s || "")}</text>`;
+      return "";
+    }).join("");
+  }
+  /* built-in block -> editable shapes (to start a new symbol from an existing one) */
+  function blockToShapes(name) {
+    const out = [];
+    (PD.B[name] || []).forEach(e => {
+      if (e.t === "LINE") out.push({ t: "line", a: e.a, b: e.b });
+      else if (e.t === "CIRCLE") out.push({ t: "circ", c: e.c, r: e.r });
+      else if (e.t === "SOLID") { out.push({ t: "tri", a: e.pts[0], b: e.pts[1], c: e.pts[2] }); if (PD.dist(e.pts[2], e.pts[3]) > 1e-6) out.push({ t: "tri", a: e.pts[1], b: e.pts[3], c: e.pts[2] }); }
+      else if (e.t === "PLINE") { const p = e.pts.slice(); if (e.closed) p.push(p[0]); for (let i = 1; i < p.length; i++) out.push({ t: "line", a: p[i - 1], b: p[i] }); }
+      else if (e.t === "TEXT") out.push({ t: "text", p: e.p, h: e.h, s: e.s });
+      else if (e.t === "ARC") { const n = 8; for (let i = 0; i < n; i++) { const a0 = (e.a0 + (e.a1 - e.a0) * i / n) * Math.PI / 180, a1 = (e.a0 + (e.a1 - e.a0) * (i + 1) / n) * Math.PI / 180;
+        out.push({ t: "line", a: [e.c[0] + e.r * Math.cos(a0), e.c[1] + e.r * Math.sin(a0)], b: [e.c[0] + e.r * Math.cos(a1), e.c[1] + e.r * Math.sin(a1)] }); } }
+    });
+    return JSON.parse(JSON.stringify(out));
+  }
+
+  /* ------------------------------------------------------------ symbol editor (draw your own block) */
+  const SE = { shapes: [], tool: "line", pts: [], editKey: null, hover: null };
+  const SEK = 20, SER = 9;                      // 20 px per paper-mm, canvas shows -9..+9 mm
+  const SE_TOOLS = { line: "Line", rect: "Rectangle", frect: "Filled rectangle", circ: "Circle", disc: "Filled circle", tri: "Filled triangle", text: "Text" };
+  const SE_NEED = { line: 2, rect: 2, frect: 2, circ: 2, disc: 2, tri: 3, text: 1 };
+  const symModal = document.createElement("div");
+  symModal.id = "symModal"; symModal.className = "modal"; symModal.hidden = true;
+  symModal.innerHTML = `<div class="modal-in symed">
+    <div class="symhead"><b>Symbol editor – draw your own symbol (saved as a DXF block)</b><button class="btn ghost" id="se_close">Close</button></div>
+    <div class="symbody">
+      <div class="symleft">
+        <div class="setools">${Object.entries(SE_TOOLS).map(([k, v]) => `<button data-se="${k}" class="${k === "line" ? "on" : ""}">${v}</button>`).join("")}</div>
+        <svg id="se_svg" width="${2 * SER * SEK}" height="${2 * SER * SEK}" viewBox="${-SER * SEK} ${-SER * SEK} ${2 * SER * SEK} ${2 * SER * SEK}"></svg>
+        <div class="muted small" id="se_help">Grey line = the pipe, red cross = insertion point (the symbol sits on the pipe here). 1 grid square = 1 mm on the A3 sheet. Points snap to 0.25 mm.</div>
+        <div class="grid3"><button class="btn ghost" id="se_undo">↶ Undo shape</button><button class="btn ghost" id="se_clear">Clear</button><button class="btn ghost" id="se_mirror">Mirror ⇄</button></div>
+      </div>
+      <div class="symright">
+        <label>Symbol name (also shown in the legend)<input id="se_name" placeholder="e.g. FIRE HYDRANT"></label>
+        <label class="chk"><input type="checkbox" id="se_rot" checked> Turn with the pipe direction</label>
+        <div class="grid2"><label>Text for the Text tool<input id="se_txt" value="H"></label><label>Text height mm<input id="se_th" type="number" step="0.1" value="1.5"></label></div>
+        <label>Start from an existing symbol<select id="se_from"></select></label>
+        <div class="grid2"><button class="btn" id="se_save">Save symbol</button><button class="btn ghost" id="se_new">New symbol</button></div>
+        <div id="se_msg" class="small"></div>
+        <b class="small">Your symbols</b>
+        <div id="se_list" class="selist"></div>
+      </div>
+    </div></div>`;
+  document.body.appendChild(symModal);
+  const seSvg = $("se_svg");
+  const snapP = v => Math.round(v * 4) / 4;
+  function sePt(ev) { const r = seSvg.getBoundingClientRect(); return [snapP((ev.clientX - r.left - r.width / 2) / (r.width / (2 * SER))), snapP(-(ev.clientY - r.top - r.height / 2) / (r.height / (2 * SER)))]; }
+  function seDraft() {
+    const p = SE.pts, h = SE.hover; if (!p.length || !h) return null;
+    const t = SE.tool;
+    if (t === "line" || t === "rect" || t === "frect") return { t, a: p[0], b: h };
+    if (t === "circ" || t === "disc") return { t, c: p[0], r: PD.dist(p[0], h) };
+    if (t === "tri") return p.length === 1 ? { t: "line", a: p[0], b: h } : { t, a: p[0], b: p[1], c: h };
+    return null;
+  }
+  function seDraw() {
+    let g = "";
+    for (let i = -SER; i <= SER; i++) {
+      const c = i === 0 ? "#cbd5e1" : "#eef1f5";
+      g += `<line x1="${i * SEK}" y1="${-SER * SEK}" x2="${i * SEK}" y2="${SER * SEK}" stroke="${c}"/><line x1="${-SER * SEK}" y1="${i * SEK}" x2="${SER * SEK}" y2="${i * SEK}" stroke="${c}"/>`;
+    }
+    g += `<line x1="${-SER * SEK}" y1="0" x2="${SER * SEK}" y2="0" stroke="#9aa5b5" stroke-width="5" opacity=".45"/>`;
+    g += `<text x="${SER * SEK - 90}" y="-6" font-size="11" fill="#6b7385">pipe direction →</text>`;
+    g += shapesSvg(SE.shapes, SEK, "#10213f", 2);
+    const d = seDraft(); if (d) g += `<g opacity=".55">${shapesSvg([d], SEK, "#0b63ce", 2)}</g>`;
+    SE.pts.forEach(p => g += `<circle cx="${p[0] * SEK}" cy="${-p[1] * SEK}" r="3" fill="#0b63ce"/>`);
+    g += `<path d="M-8 0 H8 M0 -8 V8" stroke="#b42318" stroke-width="2"/>`;
+    seSvg.innerHTML = g;
+  }
+  seSvg.addEventListener("mousemove", ev => { SE.hover = sePt(ev); if (SE.pts.length) seDraw(); });
+  seSvg.addEventListener("click", ev => {
+    const p = sePt(ev); SE.pts.push(p);
+    if (SE.pts.length >= SE_NEED[SE.tool]) {
+      const t = SE.tool, q = SE.pts; let sh = null;
+      if (t === "text") sh = { t, p: q[0], h: +$("se_th").value || 1.5, s: $("se_txt").value || "?" };
+      else if (t === "circ" || t === "disc") { const r = PD.dist(q[0], q[1]); if (r > 0) sh = { t, c: q[0], r: +r.toFixed(3) }; }
+      else if (t === "tri") sh = { t, a: q[0], b: q[1], c: q[2] };
+      else if (PD.dist(q[0], q[1]) > 0) sh = { t, a: q[0], b: q[1] };
+      if (sh) SE.shapes.push(sh);
+      SE.pts = [];
+    }
+    seDraw();
+  });
+  symModal.querySelector(".setools").addEventListener("click", e => {
+    const t = e.target.dataset.se; if (!t) return;
+    SE.tool = t; SE.pts = []; symModal.querySelectorAll("[data-se]").forEach(b => b.classList.toggle("on", b.dataset.se === t)); seDraw();
+  });
+  $("se_undo").onclick = () => { if (SE.pts.length) SE.pts = []; else SE.shapes.pop(); seDraw(); };
+  $("se_clear").onclick = () => { SE.shapes = []; SE.pts = []; seDraw(); };
+  $("se_mirror").onclick = () => {
+    const m = p => [-p[0], p[1]];
+    SE.shapes = SE.shapes.map(s => ({ ...s, ...(s.a ? { a: m(s.a) } : {}), ...(s.b ? { b: m(s.b) } : {}), ...(s.c && s.t === "tri" ? { c: m(s.c) } : {}), ...(s.t === "circ" || s.t === "disc" ? { c: m(s.c) } : {}), ...(s.p ? { p: m(s.p) } : {}) }));
+    seDraw();
+  };
+  $("se_from").addEventListener("change", e => { const v = e.target.value; if (!v) return; SE.shapes = blockToShapes(v); SE.pts = []; e.target.value = ""; seDraw(); });
+  $("se_new").onclick = () => seOpen(null);
+  $("se_close").onclick = () => { symModal.hidden = true; };
+  $("se_save").onclick = () => {
+    const name = $("se_name").value.trim(), msg = $("se_msg");
+    if (!name) { msg.innerHTML = `<div class="warn">Give the symbol a name.</div>`; return; }
+    if (!SE.shapes.length) { msg.innerHTML = `<div class="warn">Draw at least one shape.</div>`; return; }
+    const list = S.data.custom_symbols = S.data.custom_symbols || [];
+    const key = SE.editKey || PD.blockName(name);
+    if (!SE.editKey && (list.some(c => c.key === key) || (PD.B[key] && !key.startsWith("U_")))) { msg.innerHTML = `<div class="warn">A symbol called ${esc(name)} already exists – choose another name, or click Edit on it.</div>`; return; }
+    const rec = { key, name, rot: $("se_rot").checked, shapes: JSON.parse(JSON.stringify(SE.shapes)) };
+    const i = list.findIndex(c => c.key === key); if (i >= 0) list[i] = rec; else list.push(rec);
+    SE.editKey = key;
+    PD.registerCustomSymbols(list); refreshTypeLists(); seList(); update();
+    msg.innerHTML = `<div class="ok">Saved as block <b>${esc(key)}</b>. Choose it in <b>Add symbol</b> (marked ★). It goes into the DXF blocks, the PDF and the legend.</div>`;
+  };
+  function seList() {
+    const list = S.data.custom_symbols || [];
+    $("se_list").innerHTML = list.length ? list.map((c, i) => {
+      const n = (S.data.fittings || []).filter(f => f.symbol === c.key).length;
+      return `<div class="serow"><svg width="40" height="40" viewBox="-20 -20 40 40"><line x1="-20" y1="0" x2="20" y2="0" stroke="#ccd" stroke-width="3"/>${shapesSvg(c.shapes, 3.2, "#000", 1)}</svg>
+        <span>${esc(c.name)}<br><span class="muted small">${esc(c.key)} · used ${n}×</span></span>
+        <button class="btn ghost" data-sedit="${i}">Edit</button><button class="btn danger" data-sedel="${i}">Delete</button></div>`;
+    }).join("") : `<div class="muted small">None yet.</div>`;
+  }
+  $("se_list").addEventListener("click", e => {
+    const ed = e.target.dataset.sedit, del = e.target.dataset.sedel;
+    if (ed !== undefined) seOpen(S.data.custom_symbols[+ed]);
+    if (del !== undefined) {
+      const c = S.data.custom_symbols[+del], n = (S.data.fittings || []).filter(f => f.symbol === c.key).length;
+      if (n && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = `Used ${n}× – click again`; return; }
+      S.data.fittings = (S.data.fittings || []).filter(f => f.symbol !== c.key);
+      S.data.custom_symbols.splice(+del, 1);
+      PD.registerCustomSymbols(S.data.custom_symbols); refreshTypeLists(); renderTable("fittings"); seList(); update();
+      if (SE.editKey === c.key) seOpen(null);
+    }
+  });
+  function seOpen(rec) {
+    SE.shapes = rec ? JSON.parse(JSON.stringify(rec.shapes)) : []; SE.pts = []; SE.editKey = rec ? rec.key : null;
+    $("se_name").value = rec ? rec.name : ""; $("se_rot").checked = rec ? rec.rot !== false : true; $("se_msg").innerHTML = rec ? `<div class="muted small">Editing ${esc(rec.key)} – Save replaces it everywhere it is used.</div>` : "";
+    $("se_from").innerHTML = `<option value="">— choose to copy —</option>` + Object.keys(PD.B).filter(k => !/^(NORTH_ARROW|JD_TAG)$/.test(k)).map(k => `<option value="${k}">${esc(k)}</option>`).join("");
+    seList(); seDraw(); symModal.hidden = false;
+  }
+  $("symEdBtn").addEventListener("click", () => seOpen(null));
+
+  refreshTypeLists();
+
   /* ------------------------------------------------------------ export */
   const fname = () => (S.data.project.road_name || S.data.project.zone || "Pipeline").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "_") + "_AsBuilt";
   async function download(blob, name) {
@@ -487,7 +676,8 @@
     try {
       const d = JSON.parse(await f.text()), b = blankData();
       S.data = { ...b, ...d, project: { ...b.project, ...(d.project || {}) }, alignment: { ...b.alignment, ...(d.alignment || {}) } };
-      ["segments", "fittings", "ties", "culverts", "material_changes", "dpr_register"].forEach(k => S.data[k] = S.data[k] || []);
+      ["segments", "fittings", "ties", "culverts", "material_changes", "dpr_register", "custom_symbols", "annotations"].forEach(k => S.data[k] = S.data[k] || []);
+      PD.registerCustomSymbols(S.data.custom_symbols); refreshTypeLists();
       renderAll();
       if (S.layers.length) { S.start = null; if (S.data.alignment.start_point) restoreStart(S.data.alignment.start_point); else if (S.data.alignment.start) autoStartFromEnd(S.data.alignment.start); }
       update();

@@ -54,3 +54,15 @@ table.ed td.x { width: 22px; } table.ed td.x button { border: 0; background: non
 .handle { background: #fff; border: 2px solid #10213f; border-radius: 50%; }
 .notelbl { background: #fff7ed; border-color: #7c2d12; color: #7c2d12; font-size: 11px; }
 .nobase { position: absolute; right: 12px; bottom: 28px; z-index: 800; max-width: 320px; background: #fff8; padding: 4px 8px; font-size: 11px; color: #555; border-radius: 4px; }
+.modal-in.symed { width: min(900px, 96vw); height: auto; max-height: 94vh; overflow: auto; padding: 14px; gap: 10px; }
+.symhead { display: flex; justify-content: space-between; align-items: center; }
+.symbody { display: flex; gap: 16px; flex-wrap: wrap; }
+.symleft { display: flex; flex-direction: column; gap: 8px; width: 362px; max-width: 100%; } .symright { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+#se_svg { border: 1px solid var(--line); border-radius: 6px; cursor: crosshair; background: #fff; max-width: 100%; height: auto; }
+.setools { display: flex; flex-wrap: wrap; gap: 4px; }
+.setools button { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid #c9d2df; border-radius: 6px; background: #fff; cursor: pointer; }
+.setools button.on { background: #10213f; color: #fff; border-color: #10213f; }
+.selist { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.serow { display: grid; grid-template-columns: 40px 1fr auto auto; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 4px; font-size: 12px; }
+.serow .btn { padding: 3px 8px; font-size: 12px; }
+.tools button:disabled { opacity: .45; cursor: not-allowed; }

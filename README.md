@@ -66,3 +66,12 @@ Leaflet, JSZip, proj4, jsPDF, pdf.js) and for the AI reading (api.anthropic.com)
 ## Files
 `index.html`, `css/style.css`, `js/lib.js` (shapefile, projection, geometry, symbols, DXF writer, PDF renderer),
 `js/sheets.js` (pipeline engine + sheet layout), `js/ai.js` (DPR PDF → Claude vision → pipeline data), `js/app.js` (user interface).
+
+
+## Undo / Redo and the Symbol editor
+
+- **↶ Undo / ↷ Redo** (toolbar, or Ctrl+Z / Ctrl+Y): steps back through every change, including adding, moving, rotating or deleting symbols, route edits, labels and table edits.
+- **✎ Symbol editor**: draw your own symbol with lines, rectangles, circles, filled shapes and text on a 1 mm grid. The red cross is the insertion point on the pipe. You can also start from a copy of an existing symbol.
+  - **Save** stores the symbol as a DXF block named `U_<NAME>`.
+  - Saved symbols appear in **Add symbol**, marked ★. They are drawn on the map and in the PDF, and are added to the legend automatically.
+  - Saved symbols are kept in the project JSON.
