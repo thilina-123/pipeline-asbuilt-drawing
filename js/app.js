@@ -223,6 +223,40 @@
     S.data.material_changes = ms;
   }
 
+
+  /* ------------------------------------------------------------ step 3: DPR PDF read by AI */
+  let dprFile = null, aiAbort = null;
+  try { const k = localStorage.getItem("pd_api_key"); if (k) { $("apiKey").value = k; $("rememberKey").checked = true; } const m = localStorage.getItem("pd_model"); if (m) $("aiModel").value = m; } catch (e) { /* storage blocked */ }
+  function setDpr(f) { if (!f) return; dprFile = f; $("dprFileInfo").textContent = `${f.name} – ${(f.size / 1048576).toFixed(1)} MB`; refreshAiBtn(); }
+  function refreshAiBtn() { $("readDpr").disabled = !(dprFile && $("apiKey").value.trim()); }
+  $("dprFile").addEventListener("change", e => setDpr(e.target.files[0]));
+  const dd = $("dprDrop");
+  ["dragover", "dragenter"].forEach(ev => dd.addEventListener(ev, e => { e.preventDefault(); dd.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => dd.addEventListener(ev, e => { e.preventDefault(); dd.classList.remove("over"); }));
+  dd.addEventListener("drop", e => setDpr([...e.dataTransfer.files].find(f => f.name.toLowerCase().endsWith(".pdf"))));
+  $("apiKey").addEventListener("input", refreshAiBtn);
+  $("stopDpr").addEventListener("click", () => { if (aiAbort) aiAbort.abort(); });
+  $("readDpr").addEventListener("click", async () => {
+    const apiKey = $("apiKey").value.trim(), model = $("aiModel").value;
+    try { if ($("rememberKey").checked) { localStorage.setItem("pd_api_key", apiKey); localStorage.setItem("pd_model", model); } else localStorage.removeItem("pd_api_key"); } catch (e) { /* ignore */ }
+    aiAbort = new AbortController(); $("readDpr").disabled = true; $("stopDpr").disabled = false; $("aiProg").hidden = false;
+    const bar = $("aiBar"), st = $("aiStatus");
+    try {
+      const read = await PD.readDPRs({ file: dprFile, apiKey, model, signal: aiAbort.signal, onStatus: s => {
+        if (s.phase === "render") { bar.style.width = (s.total ? 30 * s.done / s.total : 0) + "%"; st.textContent = `Preparing pages ${s.done}/${s.total || "…"}`; }
+        else { bar.style.width = (30 + 70 * s.done / s.total) + "%"; st.innerHTML = `AI reading: ${s.done}/${s.total} batches` + (s.errors.length ? `<div class="warn">${s.errors.map(esc).join("<br>")}</div>` : ""); }
+      } });
+      if (aiAbort.signal.aborted) { st.textContent = "Stopped."; return; }
+      const res = PD.dprsToProject(read, S.data);
+      S.data = res.data; renderAll();
+      st.innerHTML = `<div class="ok">✔ ${read.pages} pages read – ${res.nMain} main-line DPRs, ${res.nBranch} branch DPRs, ${S.data.segments.length} pipe segments, ${S.data.fittings.length} fittings, ${S.data.ties.length} tie measurements. Pipe ${S.data.segments.length ? S.data.segments[0].from + " – " + S.data.segments[S.data.segments.length - 1].to : "-"}.</div>` +
+        (read.errors.length ? `<div class="warn">${read.errors.map(esc).join("<br>")}</div>` : "") + res.warn.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("") +
+        `<div class="muted small">The start point you clicked is taken as chainage ${S.data.alignment.start_chainage}. Check step 4 and the map; correct any value in the tables – the drawing updates at once.</div>`;
+      update();
+    } catch (e) { console.error(e); st.innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+    finally { $("readDpr").disabled = false; $("stopDpr").disabled = true; bar.style.width = "100%"; aiAbort = null; }
+  });
+
   /* ------------------------------------------------------------ build + preview */
   let timer = null;
   function update() { clearTimeout(timer); timer = setTimeout(build, 150); }

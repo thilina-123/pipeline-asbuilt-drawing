@@ -17,11 +17,17 @@ Everything runs in the browser – no server, no installation. Your files never 
    pipeline starts (e.g. the gate valve). The point snaps to the nearest road line. Enter the DPR chainage of that
    point, choose the pipe side (Auto = outside the road, or R.H.S / L.H.S) and reverse the direction if needed.
    *Pipeline ආරම්භ වන ස්ථානය Map එක මත Click කරන්න.*
-3. **Enter DPR Measurements** – *Quick DPR*: from / to chainage (or pipe length), pipe diameter, material, SDR,
+3. **Upload DPR PDF** – drop the scanned DPR PDF, enter your Anthropic API key (console.anthropic.com) and press
+   *Read DPR with AI & draw*. Claude reads every page (DPR no, date, side, chainage, pipe dia / material / class /
+   length, fittings with their chainage from the sketch, tie measurements to road edge or centre, culverts, branch
+   washouts) and the drawing is generated at once. The clicked start point becomes the first DPR chainage.
+   The key is sent only from your browser to api.anthropic.com.
+   *DPR PDF එක Upload කරන්න – AI එක සියලු පිටු කියවා Drawing එක ස්වයංක්‍රීයව සාදයි.*
+4. **Check / edit DPR data** (optional) – everything the AI read appears in editable tables. You can also enter DPRs by hand with *Quick DPR*: from / to chainage (or pipe length), pipe diameter, material, SDR,
    tie distances (from road edge or road centre) and fittings (`chainage, type, label`). The tables (Pipes,
    Fittings, Ties, Culverts, DPR list, Title block) can be edited directly. Ties can be pasted as CSV.
-   *DPR මිනුම් ඇතුළත් කරන්න.*
-4. **Drawing & Export** – the pipeline is drawn live along the road alignment at the measured offset, with
+   *අවශ්‍ය නම් DPR මිනුම් පරීක්ෂා කර නිවැරදි කරන්න.*
+5. **Drawing & Export** – the pipeline is drawn live along the road alignment at the measured offset, with
    the Athimale legend symbols. Download **DXF** (opens in AutoCAD; for DWG use *Save As → DWG*) and **PDF**.
    *DXF සහ PDF Download කරන්න.*
 
@@ -45,8 +51,8 @@ edge lines). Between ties the offset is interpolated.
 
 ## Run locally
 Open `index.html` in a browser (internet needed only for the map tiles and the libraries from jsDelivr:
-Leaflet, JSZip, proj4, jsPDF).
+Leaflet, JSZip, proj4, jsPDF, pdf.js) and for the AI reading (api.anthropic.com).
 
 ## Files
 `index.html`, `css/style.css`, `js/lib.js` (shapefile, projection, geometry, symbols, DXF writer, PDF renderer),
-`js/sheets.js` (pipeline engine + sheet layout), `js/app.js` (user interface).
+`js/sheets.js` (pipeline engine + sheet layout), `js/ai.js` (DPR PDF → Claude vision → pipeline data), `js/app.js` (user interface).

@@ -44,3 +44,5 @@ table.ed td.x { width: 22px; } table.ed td.x button { border: 0; background: non
 .modal-in iframe { flex: 1; border: 0; }
 .symicon svg { overflow: visible; }
 @media (max-width: 900px) { main { flex-direction: column; } aside { width: 100%; height: 55%; } #mapwrap { height: 45%; } }
+.progress { height: 8px; background: #e6ebf2; border-radius: 4px; overflow: hidden; } .progress div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.ok { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; border-radius: 6px; padding: 6px 8px; font-size: 12px; }

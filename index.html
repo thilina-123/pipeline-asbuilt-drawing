@@ -47,9 +47,34 @@
         <label>Road half width (m) – used for a centre line or when only one edge exists<input id="halfWidth" type="number" step="0.1" value="3.5"></label>
       </div>
     </section>
-    <!-- STEP 3 -->
+    <!-- STEP 3: DPR PDF + AI -->
+    <section class="step" id="s3ai">
+      <h2><span class="num">3</span> Upload DPR PDF <small>DPR PDF එක (AI කියවීම)</small></h2>
+      <div class="body">
+        <label class="drop" id="dprDrop">
+          <input type="file" id="dprFile" accept=".pdf">
+          <b>Choose or drop the DPR PDF</b><br><small>Scanned / handwritten DPR forms. The AI reads every page.</small>
+        </label>
+        <div id="dprFileInfo" class="info muted"></div>
+        <div class="grid2">
+          <label>Anthropic API key<input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off"></label>
+          <label>AI model
+            <select id="aiModel"><option value="claude-sonnet-5-5">Claude Sonnet 5.5 (recommended)</option><option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest)</option></select>
+          </label>
+        </div>
+        <label class="chk"><input type="checkbox" id="rememberKey"> Remember the key in this browser</label>
+        <div class="grid2">
+          <button class="btn" id="readDpr" disabled>Read DPR with AI &amp; draw</button>
+          <button class="btn ghost" id="stopDpr" disabled>Stop</button>
+        </div>
+        <div class="progress" id="aiProg" hidden><div id="aiBar"></div></div>
+        <div id="aiStatus" class="info"></div>
+        <p class="muted small">The key is sent only to api.anthropic.com from your browser (never to this website). Reading costs API credit: roughly one request per 8 pages. Get a key at console.anthropic.com.</p>
+      </div>
+    </section>
+    <!-- STEP 3b -->
     <section class="step" id="s3">
-      <h2><span class="num">3</span> Enter DPR Measurements <small>DPR මිනුම්</small></h2>
+      <h2><span class="num">4</span> Check / edit DPR data <small>පරීක්ෂා කිරීම / අතින් ඇතුළත් කිරීම</small></h2>
       <div class="body">
         <div class="tabs" id="tabs">
           <button data-tab="quick" class="on">Quick DPR</button><button data-tab="segments">Pipes</button><button data-tab="fittings">Fittings</button>
@@ -80,7 +105,7 @@
     </section>
     <!-- STEP 4/5 -->
     <section class="step" id="s4">
-      <h2><span class="num">4</span> Drawing &amp; Export <small>ඇඳීම සහ Download</small></h2>
+      <h2><span class="num">5</span> Drawing &amp; Export <small>ඇඳීම සහ Download</small></h2>
       <div class="body">
         <div id="status" class="info"></div>
         <div id="warnings"></div>
@@ -101,8 +126,10 @@
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/proj4@2.9.0/dist/proj4.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script src="js/lib.js"></script>
 <script src="js/sheets.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
