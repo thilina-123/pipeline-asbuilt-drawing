@@ -129,3 +129,20 @@ To add a new area, add its bbox `[south, west, north, east]` to `basemap/request
 
 ### KML / KMZ road lines
 Step 1 also accepts Google Earth **KML / KMZ** files. Every Placemark with a path (LineString, MultiGeometry, polygon ring or gx:Track) becomes one road line, named after the Placemark. Draw the two road edges as two paths (for example LEFT / RITE), or one centre-line path. Points and pins are ignored.
+
+## DPR reading and analysis
+
+After **Read DPR with AI** the app shows a **DPR analysis report** in step 3:
+
+- **Every page** gets a status (green = read, amber = partly readable or nothing reported, red = not read). Click a page to see it next to the problems found on it. **Re-read problem pages** sends only those pages, plus their neighbours, to the AI again.
+- **Totals**: chainage range and road length covered, pipeline length by diameter and material (from chainage), the length written on the DPRs, branch length, road width written, fittings by type, ties, road crossings, culverts and junctions.
+- **Read from the DPRs**: road crossings (sleeve, angle, pipe diameter), junctions (they become JD details), legend symbols with their meanings, and technical notes.
+- **No guessing**: the AI must list anything it cannot read or identify as *Not identified*, with the page and what is written. Every value it is not sure of is marked **check**. Those rows are red in the tables and are **not drawn until you confirm them** (✓) or correct them.
+- **Computed checks** (not AI):
+  - pipe length written vs chainage;
+  - fittings outside their DPR range;
+  - tie distances outside 0–30 m, or sudden jumps;
+  - a pipe size change with no reducer or tee;
+  - chainage gaps and overlaps;
+  - DPRs read with low confidence.
+The report is saved in the project JSON.

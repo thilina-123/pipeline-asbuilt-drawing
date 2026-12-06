@@ -89,3 +89,14 @@ table.mt { border-collapse: collapse; margin: 6px 0; font-size: 12px; } table.mt
 .pvpages { flex: 1; overflow: auto; background: #525659; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .pvpages canvas { background: #fff; box-shadow: 0 2px 8px #0006; max-width: none; }
 .pvpages .pvmsg { color: #fff; }
+tr.review td { background: #fff1f0; } tr.review input, tr.review select { background: #fff1f0; }
+.okb { color: #067647; font-weight: 700; }
+details.rep { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+details.rep summary { cursor: pointer; } td.r { text-align: right; white-space: nowrap; }
+.pmap { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; } .pmap button { min-width: 30px; font-size: 11px; padding: 3px 4px; border: 1px solid #0002; border-radius: 4px; cursor: pointer; color: #fff; }
+.pmap .ps-read { background: #12b76a; } .pmap .ps-partly, .pmap .ps-notreported { background: #f79009; } .pmap .ps-failed, .pmap .ps-unreadable { background: #d92d20; }
+.repf { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; } .repf button { font-size: 12px; padding: 3px 8px; border: 1px solid #c9d2df; border-radius: 12px; background: #fff; cursor: pointer; } .repf button.on { background: #10213f; color: #fff; }
+.issues { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+.iss { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; padding: 4px; border-bottom: 1px solid #eee; } .iss.done { opacity: .45; text-decoration: line-through; }
+.iss .lv { color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 11px; white-space: nowrap; } .iss button { font-size: 11px; padding: 1px 6px; cursor: pointer; }
+#pgBody { align-items: flex-start; } #pgBody img { background: #fff; max-width: none; }

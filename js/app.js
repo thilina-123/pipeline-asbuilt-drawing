@@ -150,11 +150,11 @@
     const keep = key === "ties" ? null : host;
     let h = `<div class="tblwrap"><table class="ed"><thead><tr>${T.cols.map(c => `<th>${c[1]}</th>`).join("")}<th></th></tr></thead><tbody>`;
     rows.forEach((r, i) => {
-      h += "<tr>" + T.cols.map(([k, , ty]) => {
+      h += `<tr${r.review ? ` class="review" title="${esc(r.review)}"` : ""}>` + T.cols.map(([k, , ty]) => {
         const v = r[k] ?? "";
         if (Array.isArray(ty)) return `<td><select data-k="${k}" data-i="${i}">${ty.map(o => `<option ${String(o) === String(v) ? "selected" : ""}>${o}</option>`).join("")}</select></td>`;
         return `<td><input data-k="${k}" data-i="${i}" value="${esc(v)}" ${ty === "number" ? 'type="number" step="any"' : ""}></td>`;
-      }).join("") + `<td class="x"><button data-del="${i}" title="Delete">✕</button></td></tr>`;
+      }).join("") + `<td class="x">${r.page ? `<button data-pg="${r.page}" title="Show DPR page ${r.page}">p${r.page}</button>` : ""}${r.review ? `<button data-ok="${i}" class="okb" title="${esc(r.review)} – not drawn. Click to confirm the value is correct.">✓</button>` : ""}<button data-del="${i}" title="Delete">✕</button></td></tr>`;
     });
     h += `</tbody></table></div><button class="btn ghost" data-add="1">+ Add row</button> <span class="muted small">${rows.length} rows</span>`;
     const wrap = document.createElement("div"); wrap.innerHTML = h;
@@ -162,6 +162,8 @@
       const r = rows[+inp.dataset.i]; r[inp.dataset.k] = inp.type === "number" ? (inp.value === "" ? "" : +inp.value) : inp.value; update();
     }));
     wrap.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", () => { rows.splice(+b.dataset.del, 1); renderTable(key); update(); }));
+    wrap.querySelectorAll("[data-ok]").forEach(b => b.addEventListener("click", () => { delete rows[+b.dataset.ok].review; renderTable(key); update(); refreshReport(); }));
+    wrap.querySelectorAll("[data-pg]").forEach(b => b.addEventListener("click", () => showDprPage(+b.dataset.pg)));
     wrap.querySelector("[data-add]").addEventListener("click", () => { rows.push(T.blank()); renderTable(key); });
     host.innerHTML = ""; host.appendChild(wrap);
   }
@@ -188,7 +190,7 @@
     $("notesTa").addEventListener("change", e => { S.data.notes = e.target.value.split("\n").filter(Boolean); update(); });
   }
   function renderAll() {
-    Object.keys(TABLES).forEach(renderTable); renderProject();
+    Object.keys(TABLES).forEach(renderTable); renderProject(); if ($("dprReport")) renderReport();
     $("startCh").value = S.data.alignment.start_chainage ?? "0+000.00";
     $("sideMode").value = (S.data.alignment.side || "AUTO").toUpperCase();
   }
@@ -279,8 +281,9 @@
         else { bar.style.width = (30 + 70 * s.done / s.total) + "%"; st.innerHTML = `AI reading: ${s.done}/${s.total} batches` + (s.errors.length ? `<div class="warn">${s.errors.map(esc).join("<br>")}</div>` : ""); }
       } });
       if (aiAbort.signal.aborted) { st.textContent = "Stopped."; return; }
+      read.file = dprFile.name; S.dprImages = read.images; S.dprRead = { ...read, images: null };
       const res = PD.dprsToProject(read, S.data);
-      S.data = res.data; renderAll();
+      S.data = res.data; renderAll(); renderReport();
       st.innerHTML = `<div class="ok">✔ ${read.pages} pages read – ${res.nMain} main-line DPRs, ${res.nBranch} branch DPRs, ${S.data.segments.length} pipe segments, ${S.data.fittings.length} fittings, ${S.data.ties.length} tie measurements. Pipe ${S.data.segments.length ? S.data.segments[0].from + " – " + S.data.segments[S.data.segments.length - 1].to : "-"}.</div>` +
         (read.errors.length ? `<div class="warn">${read.errors.map(esc).join("<br>")}</div>` : "") + res.warn.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join("") +
         `<div class="muted small">The start point you clicked is taken as chainage ${S.data.alignment.start_chainage}. Check step 4 and the map; correct any value in the tables – the drawing updates at once.</div>`;
@@ -288,6 +291,81 @@
     } catch (e) { console.error(e); st.innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
     finally { $("readDpr").disabled = false; $("stopDpr").disabled = true; bar.style.width = "100%"; aiAbort = null; }
   });
+
+  /* ------------------------------------------------------------ DPR analysis report + page viewer */
+  const LV = { error: ["Not read", "#b42318"], unclear: ["Not identified", "#b54708"], check: ["Check", "#a16207"], info: ["Info", "#475467"] };
+  let repFilter = "all";
+  function renderReport() {
+    const R = S.data.dpr_report, host = $("dprReport");
+    if (!R) { host.innerHTML = ""; return; }
+    const M = R.summary, cnt = k => R.issues.filter(i => i.level === k).length;
+    const pipeRows = Object.entries(M.byPipe || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.toFixed(2)} m</td></tr>`).join("");
+    const fitRows = Object.entries(M.fittings || {}).map(([k, v]) => `${esc(PD.FITTING_TYPES[k] ? PD.FITTING_TYPES[k].name : k)} ${v}`).join(" · ");
+    const nReview = ["fittings", "ties", "crossings"].reduce((n, k) => n + (S.data[k] || []).filter(x => x.review).length, 0);
+    host.innerHTML = `<details class="rep" open><summary><b>DPR analysis report</b> <span class="muted small">${esc(R.file)} · ${esc(R.read_at)}</span></summary>
+      <table class="mt"><tr><td>Pages</td><td><b>${M.pagesRead} / ${M.pages}</b> read</td></tr>
+        <tr><td>DPRs</td><td>${M.dprs} main line, ${M.branches} branch${M.branchLength ? ` (${M.branchLength} m)` : ""}</td></tr>
+        <tr><td>Chainage (road length covered)</td><td><b>${esc(M.chainage)}</b> = ${M.roadLength} m</td></tr>
+        <tr><td>Pipeline length (from chainage)</td><td><b>${M.pipeLength} m</b>${M.statedPipeLength ? ` · written on the DPRs: ${M.statedPipeLength} m` : ""}</td></tr>
+        ${pipeRows}<tr><td>Road width written</td><td>${esc(M.roadWidth)}</td></tr>
+        <tr><td>Fittings</td><td>${fitRows || "-"}</td></tr>
+        <tr><td>Tie measurements</td><td>${M.ties}</td></tr><tr><td>Road crossings · culverts · junctions</td><td>${M.crossings} · ${M.culverts} · ${M.junctions}</td></tr></table>
+      <div class="small"><b>Pages</b> <span class="muted">(click a page to see it)</span></div>
+      <div class="pmap">${R.pages.map(p => `<button data-pg="${p.page}" class="ps-${p.status.replace(/\s/g, "")}" title="Page ${p.page}: ${esc(p.status)}${p.kind ? " · " + esc(p.kind) : ""}${p.dpr ? " · DPR " + esc(p.dpr) : ""}${p.summary ? "\n" + esc(p.summary) : ""}">${p.page}</button>`).join("")}</div>
+      <div class="muted small">green = read · amber = partly readable / nothing reported · red = not read</div>
+      <div class="repf">${["all", "error", "unclear", "check", "info"].map(k => `<button data-rf="${k}" class="${repFilter === k ? "on" : ""}">${k === "all" ? "All" : LV[k][0]} (${k === "all" ? R.issues.length : cnt(k)})</button>`).join("")}</div>
+      <div class="issues">${R.issues.filter(i => repFilter === "all" || i.level === repFilter).map((i, n) => {
+        const still = i.ref ? (S.data[i.ref.k] || []).some(x => x.review && String(x.ch) === String(i.ref.ch)) : true;
+        return `<div class="iss${still ? "" : " done"}"><span class="lv" style="background:${LV[i.level][1]}">${LV[i.level][0]}</span>${i.page ? `<button data-pg="${i.page}">p${i.page}</button>` : ""}<span>${esc(i.text)}</span>${i.ref && still ? `<button class="okb" data-cf="${R.issues.indexOf(i)}" title="The value is correct – draw it">✓ Confirm</button>` : ""}</div>`; }).join("") || `<div class="muted small">Nothing here.</div>`}</div>
+      <div class="grid2">${nReview ? `<button class="btn ghost" id="repConfirmAll">✓ Confirm all ${nReview} values marked “check”</button>` : ""}
+        ${S.dprImages && R.pages.some(p => /failed|unreadable|partly|notreported/.test(p.status.replace(/\s/g, ""))) ? `<button class="btn ghost" id="repReread">↻ Re-read problem pages</button>` : ""}</div>
+      ${R.legend.length ? `<div class="small"><b>Legend symbols found</b><ul>${R.legend.map(l => `<li>${esc(l.symbol || "")} – ${esc(l.meaning || "")}${l.page ? ` (p${l.page})` : ""}</li>`).join("")}</ul></div>` : ""}
+      ${R.notes.length ? `<div class="small"><b>Technical notes found</b><ul>${R.notes.map(l => `<li>${esc(l.text || "")}${l.page ? ` (p${l.page})` : ""}</li>`).join("")}</ul></div>` : ""}
+      <div class="muted small">Values the AI could not read are listed above and are not invented. Values marked “check” stay out of the drawing until you confirm or correct them in the tables (step 4).</div></details>`;
+    host.querySelectorAll("[data-pg]").forEach(b => b.onclick = () => showDprPage(+b.dataset.pg));
+    host.querySelectorAll("[data-rf]").forEach(b => b.onclick = () => { repFilter = b.dataset.rf; renderReport(); });
+    host.querySelectorAll("[data-cf]").forEach(b => b.onclick = () => { const i = R.issues[+b.dataset.cf]; (S.data[i.ref.k] || []).forEach(x => { if (String(x.ch) === String(i.ref.ch)) delete x.review; }); renderTable(i.ref.k); update(); renderReport(); });
+    if ($("repConfirmAll")) $("repConfirmAll").onclick = () => { ["fittings", "ties", "crossings"].forEach(k => (S.data[k] || []).forEach(x => delete x.review)); renderAll(); update(); renderReport(); };
+    if ($("repReread")) $("repReread").onclick = rereadProblems;
+  }
+  function refreshReport() { if (S.data.dpr_report) renderReport(); }
+  async function rereadProblems() {
+    const R = S.data.dpr_report, pages = R.pages.filter(p => /failed|unreadable|partly|notreported/.test(p.status.replace(/\s/g, ""))).map(p => p.page);
+    if (!pages.length || !S.dprImages) return;
+    // keep whole DPRs together: add the neighbouring page of each problem page
+    const want = [...new Set(pages.flatMap(p => [p - 1, p, p + 1]).filter(p => p >= 1 && p <= S.dprImages.length))];
+    const st = $("aiStatus"); st.innerHTML = `Re-reading pages ${want.join(", ")}…`;
+    try {
+      const again = await PD.readDPRs({ images: S.dprImages, onlyPages: want, apiKey: $("apiKey").value.trim(), model: $("aiModel").value, sample: CL.sample, tier: $("aiTier").value, onStatus: () => {} });
+      const old = S.dprRead, inW = d => (d.page_numbers || []).length && (d.page_numbers || []).every(p => want.includes(p));
+      const merged = { ...old, dprs: PD.dedupeDPRs(again.dprs.concat(old.dprs.filter(d => !inW(d)))), pageInfo: old.pageInfo.filter(p => !want.includes(p.page)).concat(again.pageInfo),
+        unclear: (old.unclear || []).filter(u => !want.includes(u.page)).concat(again.unclear || []), legend: (old.legend || []).concat(again.legend || []), notes: (old.notes || []).concat(again.notes || []),
+        failedPages: (old.failedPages || []).filter(p => !want.includes(p)).concat(again.failedPages || []), errors: again.errors, images: null };
+      S.dprRead = merged;
+      const res = PD.dprsToProject({ ...merged, dprs: merged.dprs.map(d => ({ ...d })) }, S.data);
+      S.data = res.data; renderAll(); renderReport(); update();
+      st.innerHTML = `<div class="ok">Re-read pages ${want.join(", ")}. The report is updated.</div>`;
+    } catch (e) { st.innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
+  }
+  /* show one DPR page (rendered from the uploaded PDF) with zoom */
+  async function showDprPage(n) {
+    if (!S.dprImages && dprFile) { try { S.dprImages = await PD.pdfToImages(dprFile, () => {}); } catch (e) { /* */ } }
+    const m = $("pageModal"); m.hidden = false;
+    const im = S.dprImages && S.dprImages[n - 1];
+    const info = S.data.dpr_report ? S.data.dpr_report.pages.find(p => p.page === n) : null;
+    const iss = S.data.dpr_report ? S.data.dpr_report.issues.filter(i => +i.page === n) : [];
+    $("pgTitle").textContent = `DPR page ${n}${info && info.dpr ? " · DPR " + info.dpr : ""}${info && info.kind ? " · " + info.kind : ""}`;
+    $("pgIssues").innerHTML = iss.map(i => `<div class="iss"><span class="lv" style="background:${LV[i.level][1]}">${LV[i.level][0]}</span><span>${esc(i.text)}</span></div>`).join("") || (info && info.summary ? `<div class="muted small">${esc(info.summary)}</div>` : "");
+    if (!im) { $("pgBody").innerHTML = `<div class="pvmsg">Upload the DPR PDF in step 3 to see its pages.</div>`; return; }
+    if (S._pgUrl) URL.revokeObjectURL(S._pgUrl); S._pgUrl = URL.createObjectURL(im.blob);
+    $("pgBody").innerHTML = `<img id="pgImg" src="${S._pgUrl}" alt="DPR page ${n}" style="width:${S.pgZoom || 100}%">`;
+    S.pgN = n;
+  }
+  $("pgClose").onclick = () => { $("pageModal").hidden = true; };
+  $("pgPrev").onclick = () => S.pgN > 1 && showDprPage(S.pgN - 1);
+  $("pgNext").onclick = () => S.dprImages && S.pgN < S.dprImages.length && showDprPage(S.pgN + 1);
+  $("pgIn").onclick = () => { S.pgZoom = Math.min((S.pgZoom || 100) * 1.3, 500); if ($("pgImg")) $("pgImg").style.width = S.pgZoom + "%"; };
+  $("pgOut").onclick = () => { S.pgZoom = Math.max((S.pgZoom || 100) / 1.3, 30); if ($("pgImg")) $("pgImg").style.width = S.pgZoom + "%"; };
 
   /* ------------------------------------------------------------ build + preview */
   let timer = null;

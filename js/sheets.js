@@ -27,7 +27,9 @@
     for (let i = 1; i < segs.length; i++) if (Math.abs(segs[i - 1].b - segs[i].a) > 0.01) warn.push(`Pipe segments not continuous: ${chs(segs[i - 1].b)} -> ${chs(segs[i].a)}`);
     const raw = [];
     const sh = parseFloat(D.alignment?.shoulder_m) || 1.0;
-    const ties = (D.ties || []).map(t => {
+    const nReview = ["fittings", "ties", "crossings"].reduce((n, k) => n + (D[k] || []).filter(x => x.review).length, 0);
+    if (nReview) warn.push(`${nReview} DPR value(s) marked “check” are not drawn until you confirm them (✓ in the tables or the DPR report).`);
+    const ties = (D.ties || []).filter(t => !t.review).map(t => {
       const c = fc(t.ch), d = parseFloat(t.dist), ref = String(t.ref || "E").toUpperCase()[0];
       if (!isFinite(c) || !isFinite(d)) return null;
       let o;
@@ -56,6 +58,7 @@
       return [...set].sort((a, b) => a - b).map(c => pipePt(c).p);
     };
     const fits = (D.fittings || []).map((f, idx) => {
+      if (f.review) return null;
       const ty = PD.fittingType(f.symbol || f.type), FT = PD.FITTING_TYPES[ty];
       const ch = fc(f.ch);
       if (!isFinite(ch)) return null;
@@ -91,7 +94,7 @@
     }).filter(Boolean);
     /* road crossings: the pipe (or a branch) crosses the road at an angle (90 = square) */
     const cross = (D.crossings || []).map((c, i) => {
-      const ch = fc(c.ch); if (!isFinite(ch)) return null;
+      const ch = fc(c.ch); if (!isFinite(ch) || c.review) return null;
       const ang = Math.min(Math.max(parseFloat(c.angle) || 90, 15), 165) * Math.PI / 180;
       const r = R.at(chD(ch)), n = NRM(r.u), u = r.u, p0 = pipePt(ch).p;
       const dir = [u[0] * Math.cos(ang) - n[0] * Math.sin(ang), u[1] * Math.cos(ang) - n[1] * Math.sin(ang)];

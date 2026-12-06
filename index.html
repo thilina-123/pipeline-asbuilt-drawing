@@ -101,6 +101,7 @@
         </div>
         <div class="progress" id="aiProg" hidden><div id="aiBar"></div></div>
         <div id="aiStatus" class="info"></div>
+        <div id="dprReport"></div>
         <p class="muted small" id="apiNote">The key is sent only to api.anthropic.com from your browser (never to this website). Reading costs API credit: roughly one request per 8 pages. Get a key at console.anthropic.com.</p>
       </div>
     </section>
@@ -163,6 +164,10 @@
     </div>
     <div id="mapstat" class="mapstat"></div></div>
 </main>
+<div id="pageModal" class="modal" hidden><div class="modal-in pdfv">
+  <div class="pdfbar"><b id="pgTitle">DPR page</b><span class="muted small" style="flex:1"></span><button class="btn ghost" id="pgPrev">◀ Prev</button><button class="btn ghost" id="pgNext">Next ▶</button>
+    <button class="btn ghost" id="pgOut">－</button><button class="btn ghost" id="pgIn">＋</button><button class="btn ghost" id="pgClose">Close</button></div>
+  <div id="pgIssues"></div><div id="pgBody" class="pvpages"></div></div></div>
 <div id="pdfModal" class="modal" hidden><div class="modal-in pdfv">
   <div class="pdfbar"><b>PDF preview</b><span id="pvInfo" class="muted small"></span>
     <button class="btn ghost" id="pvOut" title="Zoom out">－</button><span id="pvZoom">100%</span><button class="btn ghost" id="pvIn" title="Zoom in">＋</button><button class="btn ghost" id="pvFit">Fit width</button>
