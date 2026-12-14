@@ -888,14 +888,15 @@
   async function loadBuiltInBase() {
     if (osmLayer) return;
     try {
-      const idx = await (await fetch("basemap/index.json", { cache: "no-cache" })).json();
+      const getJSON = async u => (window.PD_BASEMAP && window.PD_BASEMAP[u]) || (await fetch(u, { cache: "no-cache" })).json(); // single-file build carries the data inline
+      const idx = await getJSON("basemap/index.json");
       const bb = S.layers.length ? (() => { let s = 90, w = 180, n = -90, e = -180; S.layers.forEach(l => l.lonlat.forEach(p => p.forEach(([x, y]) => { s = Math.min(s, y); n = Math.max(n, y); w = Math.min(w, x); e = Math.max(e, x); }))); return [s, w, n, e]; })() : null;
       const hit = idx.filter(a => !bb || !(a.bbox[0] > bb[2] || a.bbox[2] < bb[0] || a.bbox[1] > bb[3] || a.bbox[3] < bb[1]));
       if (!hit.length) { $("osmInfo").innerHTML = `<div class="muted">No built-in base map for this area yet. Ask Claude to add this road's area. Areas so far: ${idx.map(a => esc(a.title)).join(", ")}.</div>`; return; }
       if (!map.getPane("osm")) { const p = map.createPane("osm"); p.style.zIndex = 250; }
       const R = L.canvas({ pane: "osm", padding: .3 }), grp = L.layerGroup();
       for (const a of hit) {
-        const d = await (await fetch(a.file, { cache: "no-cache" })).json();
+        const d = await getJSON(a.file);
         const F = d.features, order = f => f.a ? (f.k === "building" ? 3 : f.k === "water" ? 2 : 1) : (f.k === "waterway" ? 4 : f.k === "road" ? 5 : 6);
         F.sort((x, y) => order(x) - order(y) || (ROAD[x.v] ? ROAD[x.v][0] : 0) - (ROAD[y.v] ? ROAD[y.v][0] : 0));
         F.forEach(f => {

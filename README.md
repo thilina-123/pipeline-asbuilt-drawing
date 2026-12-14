@@ -146,3 +146,7 @@ After **Read DPR with AI** the app shows a **DPR analysis report** in step 3:
   - chainage gaps and overlaps;
   - DPRs read with low confidence.
 The report is saved in the project JSON.
+
+## Single HTML file
+
+`dist/pipeline-asbuilt-drawing.html` is the whole app in one file: the CSS, all the JavaScript and the base-map data are inside it. Double-click it to open it in Chrome or Edge; no server is needed. The map and PDF libraries still load from the internet (jsDelivr), and DPR reading in this file uses your own Anthropic API key. To rebuild it, run `python3 tools/build_single.py`.
